@@ -25,13 +25,14 @@ export function countChanges(st: CurationState) {
     hidden: Object.keys(st.hidden).length,
     groups: Object.keys(st.groups).length,
     duplicates: Object.keys(st.duplicates).length,
+    edits: Object.keys(st.edits ?? {}).length,
   }
 }
 
 /* ---------- transfer between instances ---------- */
 
 function referencedIds(st: CurationState) {
-  const ids = new Set<string>(Object.keys(st.hidden))
+  const ids = new Set<string>([...Object.keys(st.hidden), ...Object.keys(st.edits ?? {})])
   for (const [d, m] of Object.entries(st.duplicates)) { ids.add(d); ids.add(m) }
   for (const g of Object.values(st.groups)) g.members.forEach((m) => ids.add(m))
   return ids
@@ -45,7 +46,7 @@ export function buildTransfer(st: CurationState, src: Source, byTweak: (id: stri
     version: 1,
     exportedAt: new Date().toISOString(),
     source: { file: src.meta.file, sha256: src.meta.sha256 },
-    state: { version: 1, hidden: st.hidden, groups: st.groups, duplicates: st.duplicates },
+    state: { version: 1, hidden: st.hidden, groups: st.groups, duplicates: st.duplicates, edits: st.edits ?? {} },
     refs,
   }
 }
@@ -94,7 +95,7 @@ export function planImport(raw: unknown, src: Source): ImportPlan {
     return out
   }
 
-  const st: CurationState = { version: 1, hidden: {}, groups: {}, duplicates: {} }
+  const st: CurationState = { version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {} }
   for (const id of Object.keys(file.state.hidden ?? {})) {
     const r = resolve(id)
     if (r) st.hidden[r] = 1
@@ -102,6 +103,10 @@ export function planImport(raw: unknown, src: Source): ImportPlan {
   for (const [d, m] of Object.entries(file.state.duplicates ?? {})) {
     const rd = resolve(d), rm = resolve(m)
     if (rd && rm && rd !== rm) st.duplicates[rd] = rm
+  }
+  for (const [id, cols] of Object.entries(file.state.edits ?? {})) {
+    const r = resolve(id)
+    if (r) st.edits[r] = { ...cols }
   }
   for (const [gid, g] of Object.entries(file.state.groups ?? {})) {
     const members = g.members.map(resolve).filter((x): x is string => !!x)
@@ -112,7 +117,8 @@ export function planImport(raw: unknown, src: Source): ImportPlan {
 
 /** Merge b into a. On conflict b wins; groups sharing members are joined. */
 export function mergeStates(a: CurationState, b: CurationState): CurationState {
-  const out: CurationState = structuredClone(a)
+  const out: CurationState = structuredClone({ ...a, edits: a.edits ?? {} })
+  for (const [id, cols] of Object.entries(b.edits ?? {})) out.edits[id] = { ...out.edits[id], ...cols }
   Object.assign(out.hidden, b.hidden)
   Object.assign(out.duplicates, b.duplicates)
   for (const [gid, g] of Object.entries(b.groups)) {

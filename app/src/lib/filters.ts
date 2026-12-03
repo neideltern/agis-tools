@@ -151,6 +151,8 @@ export function makeMatcher(sh: Sheet, f: Filters, terms: Term[], st: CurationSt
     if (f.dup === 'main' && !idx.dupsOf.has(it.id)) return false
     if (f.dup === 'duplicate' && !st.duplicates[it.id]) return false
     if (f.dup === 'unmarked' && (st.duplicates[it.id] || idx.dupsOf.has(it.id))) return false
+    if (f.edited === 'edited' && !st.edits?.[it.id]) return false
+    if (f.edited === 'unedited' && st.edits?.[it.id]) return false
     return true
   }
 }
@@ -158,5 +160,5 @@ export function makeMatcher(sh: Sheet, f: Filters, terms: Term[], st: CurationSt
 export function activeFilterCount(f: Filters) {
   return Object.values(f.facets).filter((v) => v.length).length
     + f.rules.filter((r) => r.value || r.op === 'empty' || r.op === 'not_empty').length
-    + (f.group !== 'any' ? 1 : 0) + (f.dup !== 'any' ? 1 : 0)
+    + (f.group !== 'any' ? 1 : 0) + (f.dup !== 'any' ? 1 : 0) + ((f.edited ?? 'any') !== 'any' ? 1 : 0)
 }

@@ -1,4 +1,4 @@
-import { CopyX, Copy, EyeOff, Eye, Group, Ungroup, X } from 'lucide-react'
+import { CopyX, Copy, EyeOff, Eye, Group, Pencil, Ungroup, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 
@@ -19,6 +19,7 @@ interface Props extends BulkFlags {
   onUngroup: () => void
   onDup: () => void
   onUndup: () => void
+  onEdit: () => void
   onClear: () => void
 }
 
@@ -37,6 +38,8 @@ export function BulkBar(p: Props) {
       <Separator orientation="vertical" className="mx-1 h-5" />
       <Button variant="ghost" size="sm" disabled={!p.canDup} onClick={p.onDup}><Copy />Duplicates…</Button>
       <Button variant="ghost" size="sm" disabled={!p.canUndup} onClick={p.onUndup}><CopyX />Not a duplicate</Button>
+      <Separator orientation="vertical" className="mx-1 h-5" />
+      <Button variant="ghost" size="sm" onClick={p.onEdit}><Pencil />Edit field…</Button>
       <Separator orientation="vertical" className="mx-1 h-5" />
       <Button variant="ghost" size="icon-sm" onClick={p.onClear} title="Clear selection (Esc)"><X /></Button>
     </div>

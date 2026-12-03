@@ -7,15 +7,18 @@ into a clean set for the A.G.I.S. stores.
 
 - **Source table**: `data/source.json`, built from `data/raw/*.xlsx` by `scripts/extract.py`.
   Read-only: the tool never changes it.
-- **Changes**: hidden items, groups and duplicate marks. They are saved in the
+- **Changes**: hidden items, groups, duplicate marks and field edits. They are saved in the
   browser (`localStorage`, key `agis-curation:v1`) after every action.
   - `hidden`: `{ itemId: 1 }`
   - `groups`: `{ groupId: { name, sheet, members: [itemId] } }`, for example tiers or skins of one item
   - `duplicates`: `{ duplicateId: mainId }`
+  - `edits`: `{ itemId: { column: newValue } }`, values changed by hand
 
   The item id is `SHEET:excelRow` (for example `WEAPONS:6`).
 - **Modified table**: source + changes. Data → Download .xlsx / .json. The xlsx has
-  STATUS, GROUP, DUPLICATE OF and TWEAKDB ID columns, all source columns and a GROUPS sheet.
+  STATUS, GROUP, DUPLICATE OF, TWEAKDB ID and EDITED FIELDS columns, all source columns
+  and a GROUPS sheet. Cells edited by hand have an amber fill and a comment with the source value.
+  The .json has `edited` (column names) and `original` (source values) for each item.
 
 ### Move changes to another instance
 
@@ -59,9 +62,15 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
 - Click a row to select it, Shift+click to select a range, header checkbox = all visible.
 - Bulk bar: Hide / Restore, Group… / Leave group, Duplicates… / Not a duplicate.
   Each action shows a toast with Undo.
+- **Edit fields**: double-click a cell, then Enter to save or Esc to cancel. The ↺ button in the
+  editor returns the source value. Every column can be edited except TWEAKDB ID and COMMAND
+  (COMMAND holds the TweakDB ID). Editing the category column moves the item to that sub-tab.
+  "Edit field…" in the bulk bar sets one column on all selected items.
+  Edited cells have an amber tint and a corner mark; the tooltip shows the source value.
+  The STATUS column shows an "edited" badge with the list of changes.
 - Tiers use the in-game rarity colours: Tier 1 grey, 2 green, 3 blue, 4 purple, 5 orange.
   Iconic items get a gold star.
-- **Filters**: value lists for short columns (TIER, TAG, TYPE…), group and duplicate state,
+- **Filters**: value lists for short columns (TIER, TAG, TYPE…), group, duplicate and edit state,
   and rules (`contains`, `equals`, `starts with`, `matches regex`, `is empty`…). All must match.
   Filters are kept per sheet.
 - **Search syntax**: `word`, `-word`, `"two words"`, `column:value` (column name prefix,

@@ -5,7 +5,8 @@ import type { CurationState, Item, Sheet, Source } from './types'
 export type SaveStatus = { kind: 'idle' | 'saved' | 'error'; at?: string }
 
 export interface Index {
-  byId: Map<string, Item>
+  byId: Map<string, Item> // items with edits applied
+  original: Map<string, Item> // items as in the source table
   sheetOf: Map<string, Sheet>
   memberOf: Map<string, string> // itemId -> groupId
   dupsOf: Map<string, string[]> // mainId -> dupIds
@@ -15,9 +16,40 @@ export function nameOf(it: Item, sh: Sheet | undefined) {
   return (sh?.nameColumn && it.cells[sh.nameColumn]) || it.tweakId || it.id
 }
 
+/** Columns that can be edited: every column except COMMAND (it holds the TweakDB ID). */
+export function editableColumns(sh: Sheet) {
+  return sh.columns.filter((c) => c !== 'COMMAND')
+}
+
+/** Source with manual edits applied. Unedited items and sheets keep their identity. */
+export function applyEdits(src: Source, edits: CurationState['edits']): Source {
+  if (!Object.keys(edits).length) return src
+  return {
+    ...src,
+    sheets: src.sheets.map((sh) => {
+      let changed = false
+      const items = sh.items.map((it) => {
+        const e = edits[it.id]
+        if (!e) return it
+        changed = true
+        const cat = e[sh.categoryColumn]
+        return {
+          ...it,
+          cells: { ...it.cells, ...e },
+          category: cat === undefined ? it.category : cat.trim() || '—',
+          _s: undefined,
+        }
+      })
+      if (!changed) return sh
+      const extra = [...new Set(items.map((it) => it.category))].filter((c) => !sh.categories.includes(c))
+      return { ...sh, items, categories: [...sh.categories, ...extra] }
+    }),
+  }
+}
+
 /** Load the source, keep the changes in localStorage with an undo stack. */
 export function useCuration() {
-  const [source, setSource] = useState<Source | null>(null)
+  const [rawSource, setSource] = useState<Source | null>(null)
   const [state, setState] = useState<CurationState>(loadState)
   const [undoDepth, setUndoDepth] = useState(0)
   const [status, setStatus] = useState<SaveStatus>(() => ({ kind: 'idle', at: loadState().updatedAt }))
@@ -34,6 +66,14 @@ export function useCuration() {
       .then(setSource)
       .catch((e) => setError(String(e)))
   }, [])
+
+  const original = useMemo(() => {
+    const m = new Map<string, Item>()
+    if (rawSource) for (const sh of rawSource.sheets) for (const it of sh.items) m.set(it.id, it)
+    return m
+  }, [rawSource])
+
+  const source = useMemo(() => (rawSource ? applyEdits(rawSource, state.edits ?? {}) : null), [rawSource, state.edits])
 
   const base = useMemo(() => {
     if (!source) return null
@@ -52,8 +92,8 @@ export function useCuration() {
       if (!dupsOf.has(m)) dupsOf.set(m, [])
       dupsOf.get(m)!.push(d)
     }
-    return { ...base, memberOf, dupsOf }
-  }, [base, state])
+    return { ...base, original, memberOf, dupsOf }
+  }, [base, original, state])
 
   const commit = useCallback((next: CurationState, pushUndo: boolean) => {
     if (pushUndo) {
@@ -71,14 +111,21 @@ export function useCuration() {
   const mutate = useCallback(
     (fn: (draft: CurationState) => void) => {
       const draft: CurationState = structuredClone(stateRef.current)
+      draft.edits ??= {}
       fn(draft)
       for (const [gid, g] of Object.entries(draft.groups)) {
-        g.members = [...new Set(g.members)].filter((m) => base?.byId.has(m))
+        g.members = [...new Set(g.members)].filter((m) => original.has(m))
         if (g.members.length < 2) delete draft.groups[gid]
+      }
+      // drop edits equal to the source value
+      for (const [id, cols] of Object.entries(draft.edits)) {
+        const orig = original.get(id)
+        for (const [c, v] of Object.entries(cols)) if (!orig || (orig.cells[c] ?? '') === v) delete cols[c]
+        if (!Object.keys(cols).length) delete draft.edits[id]
       }
       commit(draft, true)
     },
-    [base, commit],
+    [original, commit],
   )
 
   /** Replace the whole state (import). Can be undone. */

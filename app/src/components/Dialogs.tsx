@@ -6,6 +6,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import type { Item } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
@@ -140,6 +141,66 @@ function DuplicateForm(p: DupDialogProps) {
       <DialogFooter>
         <Button type="button" variant="outline" onClick={() => p.onOpenChange(false)}>Cancel</Button>
         <Button type="submit">Mark</Button>
+      </DialogFooter>
+    </form>
+  )
+}
+
+/* ---------- set one field on many items ---------- */
+
+interface BulkEditProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  count: number
+  columns: string[]
+  valuesOf: (column: string) => string[] // current values in the sheet, for suggestions
+  onSubmit: (column: string, value: string | null) => void // null: back to the source value
+}
+
+export function BulkEditDialog(p: BulkEditProps) {
+  return (
+    <Dialog open={p.open} onOpenChange={p.onOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        {p.open && <BulkEditForm {...p} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function BulkEditForm(p: BulkEditProps) {
+  const [column, setColumn] = useState(p.columns.find((c) => /TIER/.test(c)) ?? p.columns[0])
+  const [value, setValue] = useState('')
+  const items = p.columns.map((c) => ({ value: c, label: c }))
+  const close = () => p.onOpenChange(false)
+  return (
+    <form
+      className="grid gap-4"
+      onSubmit={(e) => { e.preventDefault(); p.onSubmit(column, value); close() }}
+    >
+      <DialogHeader>
+        <DialogTitle>Edit field ({p.count} items)</DialogTitle>
+        <DialogDescription>
+          Sets one column to the same value on all selected items. TweakDB ID and COMMAND cannot be edited.
+        </DialogDescription>
+      </DialogHeader>
+      <div className="grid gap-2">
+        <Label>Column</Label>
+        <Select value={column} items={items} onValueChange={(v) => setColumn(String(v))}>
+          <SelectTrigger className="w-full"><SelectValue /></SelectTrigger>
+          <SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent>
+        </Select>
+      </div>
+      <div className="grid gap-2">
+        <Label htmlFor="bulk-value">New value</Label>
+        <Input id="bulk-value" list="bulk-values" autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
+        <datalist id="bulk-values">{p.valuesOf(column).map((v) => <option key={v} value={v} />)}</datalist>
+      </div>
+      <DialogFooter>
+        <Button type="button" variant="ghost" className="mr-auto" onClick={() => { p.onSubmit(column, null); close() }}>
+          Reset {column} to source
+        </Button>
+        <Button type="button" variant="outline" onClick={close}>Cancel</Button>
+        <Button type="submit">Apply</Button>
       </DialogFooter>
     </form>
   )

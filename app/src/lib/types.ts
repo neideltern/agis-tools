@@ -37,10 +37,11 @@ export interface CurationState {
   hidden: Record<string, 1>
   groups: Record<string, Group>
   duplicates: Record<string, string> // duplicateId -> mainId
+  edits: Record<string, Record<string, string>> // itemId -> column -> new value (TweakDB ID is never edited)
   updatedAt?: string
 }
 
-export const EMPTY_STATE: CurationState = { version: 1, hidden: {}, groups: {}, duplicates: {} }
+export const EMPTY_STATE: CurationState = { version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {} }
 
 /** File written by "Export changes" and read by "Import changes". */
 export interface TransferFile {
@@ -68,9 +69,10 @@ export interface Filters {
   rules: Rule[]
   group: 'any' | 'grouped' | 'ungrouped'
   dup: 'any' | 'main' | 'duplicate' | 'unmarked'
+  edited: 'any' | 'edited' | 'unedited'
 }
 
-export const EMPTY_FILTERS: Filters = { facets: {}, rules: [], group: 'any', dup: 'any' }
+export const EMPTY_FILTERS: Filters = { facets: {}, rules: [], group: 'any', dup: 'any', edited: 'any' }
 
 export interface UiPrefs {
   sheet: string | null

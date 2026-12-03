@@ -9,7 +9,7 @@ import { TierBadge } from '@/components/Tier'
 import {
   activeFilterCount, facetColumns, filterColumns, RULE_OPS, tierOf, type FilterColumn,
 } from '@/lib/filters'
-import type { Filters, Item, Rule, RuleOp, Sheet } from '@/lib/types'
+import { EMPTY_FILTERS, type Filters, type Item, type Rule, type RuleOp, type Sheet } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -29,6 +29,11 @@ const DUP_OPTS = [
   { value: 'main', label: 'Main items (have duplicates)' },
   { value: 'duplicate', label: 'Duplicates' },
   { value: 'unmarked', label: 'Not marked' },
+]
+const EDITED_OPTS = [
+  { value: 'any', label: 'Any' },
+  { value: 'edited', label: 'Edited by hand' },
+  { value: 'unedited', label: 'Not edited' },
 ]
 
 function SimpleSelect({ value, items, onChange, className }: {
@@ -93,6 +98,11 @@ export function FiltersPanel({ sheet, items, filters, onChange }: Props) {
               <SimpleSelect value={filters.dup} items={DUP_OPTS} className="w-60"
                 onChange={(v) => onChange({ ...filters, dup: v as Filters['dup'] })} />
             </label>
+            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+              Edits
+              <SimpleSelect value={filters.edited ?? 'any'} items={EDITED_OPTS} className="w-44"
+                onChange={(v) => onChange({ ...filters, edited: v as Filters['edited'] })} />
+            </label>
           </section>
 
           {facets.map((f) => {
@@ -150,7 +160,7 @@ export function FiltersPanel({ sheet, items, filters, onChange }: Props) {
             A <code>column:</code> prefix matches the start of a column name.
           </p>
           <Button variant="ghost" size="sm" disabled={!n}
-            onClick={() => onChange({ facets: {}, rules: [], group: 'any', dup: 'any' })}>
+            onClick={() => onChange(EMPTY_FILTERS)}>
             Clear all
           </Button>
         </div>
@@ -207,6 +217,10 @@ export function FilterChips({ sheet, filters, onChange }: { sheet: Sheet; filter
     key: 'd', text: DUP_OPTS.find((o) => o.value === filters.dup)!.label,
     clear: () => onChange({ ...filters, dup: 'any' }),
   })
+  if ((filters.edited ?? 'any') !== 'any') chips.push({
+    key: 'e', text: EDITED_OPTS.find((o) => o.value === filters.edited)!.label,
+    clear: () => onChange({ ...filters, edited: 'any' }),
+  })
   if (!chips.length) return null
   return (
     <div className="flex flex-wrap items-center gap-1.5">
@@ -217,7 +231,7 @@ export function FilterChips({ sheet, filters, onChange }: { sheet: Sheet; filter
         </Badge>
       ))}
       <button className="text-xs text-muted-foreground hover:text-foreground"
-        onClick={() => onChange({ facets: {}, rules: [], group: 'any', dup: 'any' })}>
+        onClick={() => onChange(EMPTY_FILTERS)}>
         Clear all
       </button>
     </div>

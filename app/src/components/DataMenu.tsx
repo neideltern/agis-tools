@@ -14,8 +14,8 @@ import {
 } from '@/lib/storage'
 import { EMPTY_STATE, type CurationState, type Source } from '@/lib/types'
 
-const summary = (c: { hidden: number; groups: number; duplicates: number }) =>
-  `${c.hidden} hidden · ${c.groups} group${c.groups === 1 ? '' : 's'} · ${c.duplicates} duplicate${c.duplicates === 1 ? '' : 's'}`
+const summary = (c: { hidden: number; groups: number; duplicates: number; edits: number }) =>
+  `${c.hidden} hidden · ${c.groups} group${c.groups === 1 ? '' : 's'} · ${c.duplicates} duplicate${c.duplicates === 1 ? '' : 's'} · ${c.edits} edited item${c.edits === 1 ? '' : 's'}`
 
 interface Props {
   source: Source

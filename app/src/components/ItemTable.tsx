@@ -1,11 +1,11 @@
-import { memo, useRef } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ChevronDown, ChevronRight, CornerDownRight, Pencil, Ungroup } from 'lucide-react'
+import { ChevronDown, ChevronRight, CornerDownRight, Pencil, RotateCcw, Ungroup } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { nameOf, type Index } from '@/lib/curation'
+import { editableColumns, nameOf, type Index } from '@/lib/curation'
 import { tierOf } from '@/lib/filters'
 import { cellValue, type Column, type DisplayRow } from '@/lib/view'
 import { TierBadge, TierDot } from '@/components/Tier'
@@ -33,7 +33,10 @@ interface Props {
   onGroupToggle: (gid: string) => void
   onGroupRename: (gid: string) => void
   onGroupUngroup: (gid: string) => void
+  onEdit: (id: string, column: string, value: string | null) => void // null: back to the source value
 }
+
+type Editing = { id: string; column: string } | null
 
 export function ItemTable(p: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -49,6 +52,15 @@ export function ItemTable(p: Props) {
   const colSpan = p.columns.length + 1
   const visSel = p.order.reduce((n, id) => n + (p.selected.has(id) ? 1 : 0), 0)
   const allSel = p.order.length > 0 && visSel === p.order.length
+  const [editing, setEditing] = useState<Editing>(null)
+  const editable = useMemo(() => new Set(editableColumns(p.sheet)), [p.sheet])
+  // existing values of the column being edited, offered as suggestions
+  const suggestions = useMemo(() => {
+    if (!editing) return []
+    const vals = new Set<string>()
+    for (const it of p.sheet.items) { const v = it.cells[editing.column]; if (v) vals.add(v); if (vals.size > 300) break }
+    return [...vals].sort()
+  }, [editing, p.sheet])
 
   return (
     <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto rounded-lg border bg-card pb-20">
@@ -122,6 +134,13 @@ export function ItemTable(p: Props) {
                 expanded={p.expandedMains.has(row.item.id)}
                 onRowClick={p.onRowClick}
                 onToggleMain={p.onToggleMain}
+                editable={editable}
+                editingColumn={editing?.id === row.item.id ? editing.column : null}
+                onStartEdit={(column) => setEditing({ id: row.item.id, column })}
+                onEndEdit={(value) => {
+                  if (editing && value !== undefined) p.onEdit(editing.id, editing.column, value)
+                  setEditing(null)
+                }}
               />
             )
           })}
@@ -129,6 +148,7 @@ export function ItemTable(p: Props) {
         </tbody>
       </table>
       {p.rows.length === 0 && <div className="p-10 text-center text-muted-foreground">No items match</div>}
+      <datalist id="edit-suggestions">{suggestions.map((v) => <option key={v} value={v} />)}</datalist>
     </div>
   )
 }
@@ -145,6 +165,16 @@ interface RowProps {
   expanded: boolean
   onRowClick: (id: string, shift: boolean) => void
   onToggleMain: (id: string) => void
+  editable: Set<string>
+  editingColumn: string | null
+  onStartEdit: (column: string) => void
+  onEndEdit: (value?: string | null) => void // undefined: cancel
+}
+
+/** Source column behind a display column, if it can be edited. */
+function sourceColumn(c: Column, sh: Sheet, editable: Set<string>): string | null {
+  const col = c.kind === 'name' ? sh.nameColumn : c.kind === 'cell' || c.kind === 'tier' ? c.key : null
+  return col && editable.has(col) ? col : null
 }
 
 const ItemRow = memo(function ItemRow(r: RowProps) {
@@ -153,6 +183,8 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
   const dupOf = st.duplicates[it.id]
   const dimmed = hidden || !!dupOf
   const tier = tierOf(it)
+  const edits = st.edits?.[it.id]
+  const orig = r.index.original.get(it.id)
 
   return (
     <tr
@@ -164,6 +196,7 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
       onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }}
       onClick={(e) => {
         if ((e.target as HTMLElement).closest('[data-no-row]')) return
+        if (e.detail > 1) return // second click of a double-click
         if (!e.shiftKey && window.getSelection()?.toString()) return
         r.onRowClick(it.id, e.shiftKey)
       }}
@@ -174,15 +207,42 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
       {r.columns.map((c) => {
         if (c.kind === 'status') return <td key={c.key} className="border-b px-2" data-no-row><Status {...r} /></td>
         const val = String(cellValue(it, c.key, r.sheet, st, r.index))
+        const col = sourceColumn(c, r.sheet, r.editable)
+        const edited = !!col && !!edits && col in edits
+
+        if (col && r.editingColumn === col) {
+          return (
+            <td key={c.key} className="border-b px-1" data-no-row>
+              <CellEditor value={it.cells[col] ?? ''} edited={edited} onEnd={r.onEndEdit} />
+            </td>
+          )
+        }
+
+        const title = edited
+          ? `Edited by hand. Source value: ${orig?.cells[col!] || '(empty)'}`
+          : col ? `${val}\n(double-click to edit)` : val
+        const onDoubleClick = col
+          ? () => { r.onRowClick(it.id, false); r.onStartEdit(col) } // undo the selection toggle of the first click
+          : undefined
+        const editMark = edited && (
+          <span className="pointer-events-none absolute top-0 right-0 size-0 border-t-[7px] border-l-[7px] border-t-amber-500 border-l-transparent" />
+        )
+
         if (c.kind === 'tier') {
-          return <td key={c.key} title={val} className={cn('truncate border-b px-2', dimmed && 'opacity-50')}><TierBadge value={val} tier={tier} /></td>
+          return (
+            <td key={c.key} title={title} onDoubleClick={onDoubleClick}
+              className={cn('relative truncate border-b px-2', dimmed && 'opacity-50', edited && 'bg-amber-500/10')}>
+              <TierBadge value={val} tier={tier} />{editMark}
+            </td>
+          )
         }
         return (
           <td
             key={c.key}
-            title={val}
+            title={title}
+            onDoubleClick={onDoubleClick}
             className={cn(
-              'truncate border-b px-2',
+              'relative truncate border-b px-2',
               c.kind === 'num' && 'text-muted-foreground tabular-nums',
               c.kind === 'name' && 'font-medium',
               c.kind === 'name' && (r.inGroup || r.underMain) && 'pl-6',
@@ -190,11 +250,13 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
               c.kind === 'cmd' && 'text-muted-foreground',
               dimmed && c.kind !== 'num' && 'opacity-50',
               hidden && 'line-through',
+              edited && 'bg-amber-500/10 italic',
             )}
           >
             {c.kind === 'name' && r.underMain && <CornerDownRight className="mr-1 inline size-3.5 text-muted-foreground" />}
             {c.kind === 'name' && <TierDot tier={tier} />}
             {val}
+            {editMark}
           </td>
         )
       })}
@@ -202,13 +264,67 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
   )
 })
 
+/** Inline input: Enter or leaving the cell saves, Esc cancels. */
+function CellEditor({ value, edited, onEnd }: { value: string; edited: boolean; onEnd: (v?: string | null) => void }) {
+  const [text, setText] = useState(value)
+  const done = useRef(false)
+  const end = (v?: string | null) => {
+    if (done.current) return
+    done.current = true
+    onEnd(v)
+  }
+  return (
+    <div className="flex items-center gap-1">
+      <input
+        autoFocus
+        list="edit-suggestions"
+        value={text}
+        onFocus={(e) => e.target.select()}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') { e.preventDefault(); end(text) }
+          if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(undefined) }
+        }}
+        onBlur={() => end(text)}
+        className="h-7 w-full min-w-0 rounded-md border border-ring bg-background px-1.5 text-sm outline-none ring-3 ring-ring/30"
+      />
+      {edited && (
+        <button
+          title="Back to the source value"
+          className="shrink-0 rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => end(null)}
+        >
+          <RotateCcw className="size-3.5" />
+        </button>
+      )}
+    </div>
+  )
+}
+
 function Status(r: RowProps) {
   const { item: it, state: st, index } = r
   const dupOf = st.duplicates[it.id]
   const main = dupOf ? index.byId.get(dupOf) : undefined
   const dups = index.dupsOf.get(it.id)
+  const edits = st.edits?.[it.id]
+  const orig = index.original.get(it.id)
   return (
     <div className="flex items-center gap-1 overflow-hidden">
+      {edits && (
+        <Tooltip>
+          <TooltipTrigger render={<Badge variant="outline" className="border-amber-500/60 text-amber-600 dark:text-amber-400" />}>
+            <Pencil />edited
+          </TooltipTrigger>
+          <TooltipContent className="max-w-sm">
+            <div className="grid gap-0.5">
+              {Object.entries(edits).map(([c, v]) => (
+                <div key={c}><b>{c}</b>: {orig?.cells[c] || '(empty)'} → {v || '(empty)'}</div>
+              ))}
+            </div>
+          </TooltipContent>
+        </Tooltip>
+      )}
       {st.hidden[it.id] && <Badge variant="outline">hidden</Badge>}
       {dupOf && (
         <Tooltip>

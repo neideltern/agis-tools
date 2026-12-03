@@ -3,7 +3,7 @@ import { Search, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { BulkBar } from '@/components/BulkBar'
 import { DataMenu } from '@/components/DataMenu'
-import { DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
+import { BulkEditDialog, DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
 import { FilterChips, FiltersPanel } from '@/components/FiltersPanel'
 import { ItemTable } from '@/components/ItemTable'
 import { Button } from '@/components/ui/button'
@@ -13,7 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Toaster } from '@/components/ui/sonner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { commonName, nameOf, newGroupId, useCuration, type SaveStatus } from '@/lib/curation'
+import { commonName, editableColumns, nameOf, newGroupId, useCuration, type SaveStatus } from '@/lib/curation'
 import { usePrefs } from '@/lib/prefs'
 import { EMPTY_FILTERS, type Filters, type Item, type Sheet, type UiPrefs } from '@/lib/types'
 import { buildView, columnsFor, sheetCounts } from '@/lib/view'
@@ -22,6 +22,7 @@ type DialogState =
   | { kind: 'group'; ids: string[]; involved: string[]; defaultName: string }
   | { kind: 'rename'; gid: string }
   | { kind: 'dup'; ids: string[]; defaultMain: string }
+  | { kind: 'edit'; ids: string[] }
   | null
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -168,6 +169,18 @@ export default function App() {
     notify('Duplicate marks removed')
   }
 
+  /** Set (or reset with null) one column on items. Same as source value = no edit. */
+  const editField = (targets: string[], column: string, value: string | null) => {
+    mutate((d) => {
+      for (const id of targets) {
+        const e = { ...(d.edits[id] ?? {}) }
+        if (value === null) delete e[column]
+        else e[column] = value.trim()
+        d.edits[id] = e
+      }
+    })
+  }
+
   const toggleGroup = (gid: string) =>
     setPrefs((p) => {
       const collapsed = { ...p.collapsed }
@@ -276,6 +289,12 @@ export default function App() {
           onGroupToggle={toggleGroup}
           onGroupRename={(gid) => setDialog({ kind: 'rename', gid })}
           onGroupUngroup={ungroupWhole}
+          onEdit={(id, column, value) => {
+            const before = state.edits?.[id]?.[column] ?? index.original.get(id)?.cells[column] ?? ''
+            if (value !== null && value.trim() === before) return
+            editField([id], column, value)
+            notify(value === null ? `${column}: back to the source value` : `${column} edited`)
+          }}
         />
         <div className="h-4 shrink-0" />
       </div>
@@ -294,6 +313,7 @@ export default function App() {
         onUngroup={ungroupSelected}
         onDup={openDup}
         onUndup={undupSelected}
+        onEdit={() => setDialog({ kind: 'edit', ids })}
         onClear={clearSel}
       />
 
@@ -346,6 +366,18 @@ export default function App() {
           setExpandedMains((prev) => new Set(prev).add(main))
           clearSel()
           notify(`Marked ${plural(sel.size - 1, 'duplicate')}`)
+        }}
+      />
+      <BulkEditDialog
+        open={dialog?.kind === 'edit'}
+        onOpenChange={(o) => { if (!o) setDialog(null) }}
+        count={dialog?.kind === 'edit' ? dialog.ids.length : 0}
+        columns={editableColumns(sheet)}
+        valuesOf={(col) => [...new Set(sheet.items.map((it) => it.cells[col]).filter(Boolean))].sort().slice(0, 300)}
+        onSubmit={(column, value) => {
+          if (dialog?.kind !== 'edit') return
+          editField(dialog.ids, column, value)
+          notify(value === null ? `${column} reset on ${plural(dialog.ids.length, 'item')}` : `${column} set on ${plural(dialog.ids.length, 'item')}`)
         }}
       />
       <Toaster position="bottom-right" />

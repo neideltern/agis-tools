@@ -27,6 +27,16 @@ def build_modified(st):
     """Join the source table and the changes into the modified table."""
     src = json.loads(SOURCE.read_text())
     hidden, groups, dups = st.get("hidden", {}), st.get("groups", {}), st.get("duplicates", {})
+    edits = st.get("edits", {}) or {}
+    # manual edits replace cell values; TweakDB ID and COMMAND are never edited
+    for sh in src["sheets"]:
+        for it in sh["items"]:
+            e = {k: v for k, v in edits.get(it["id"], {}).items() if k != "COMMAND"}
+            it["original"] = {k: it["cells"].get(k, "") for k in e}
+            it["edited"] = sorted(e)
+            it["cells"] = {**it["cells"], **e}
+            if sh["categoryColumn"] in e:
+                it["category"] = e[sh["categoryColumn"]].strip() or "—"
     member_of = {m: gid for gid, g in groups.items() for m in g["members"]}
     by_id = {it["id"]: (sh, it) for sh in src["sheets"] for it in sh["items"]}
 
@@ -57,6 +67,7 @@ def build_modified(st):
 
 def export_xlsx(st):
     import openpyxl
+    from openpyxl.comments import Comment
     from openpyxl.styles import Font, PatternFill
 
     src, sheets = build_modified(st)
@@ -64,21 +75,29 @@ def export_xlsx(st):
     wb.remove(wb.active)
     bold = Font(bold=True)
     grey = PatternFill("solid", fgColor="EEEEEE")
+    amber = PatternFill("solid", fgColor="FFE7A3")
     for sh in sheets:
         ws = wb.create_sheet(sh["name"])
         cols = [c for c in sh["columns"] if c != "COMMAND"]
-        ws.append(["SOURCE ID", "#", "STATUS", "GROUP", "DUPLICATE OF", "DUPLICATE OF NAME",
-                   "TWEAKDB ID", "CATEGORY"] + cols + ["COMMAND"])
+        head = ["SOURCE ID", "#", "STATUS", "GROUP", "DUPLICATE OF", "DUPLICATE OF NAME",
+                "TWEAKDB ID", "CATEGORY", "EDITED FIELDS"]
+        ws.append(head + cols + ["COMMAND"])
         for c in ws[1]:
             c.font = bold
         for it in sh["items"]:
             ws.append([it["id"], it["num"], it["status"], it["groupName"],
                        it["duplicateOfTweakId"] or it["duplicateOf"], it["duplicateOfName"],
-                       it["tweakId"] or " ".join(it["ids"]), it["category"]]
+                       it["tweakId"] or " ".join(it["ids"]), it["category"], ", ".join(it["edited"])]
                       + [it["cells"].get(c, "") for c in cols] + [it["cells"].get("COMMAND", "")])
+            row = ws[ws.max_row]
             if it["status"] != "active":
-                for c in ws[ws.max_row]:
+                for c in row:
                     c.fill = grey
+            for col in it["edited"]:  # cells changed by hand
+                if col in cols:
+                    cell = row[len(head) + cols.index(col)]
+                    cell.fill = amber
+                    cell.comment = Comment(f"Edited by hand. Source value: {it['original'][col] or '(empty)'}", "AGIS")
         ws.freeze_panes = "A2"
         ws.auto_filter.ref = ws.dimensions
     gs = wb.create_sheet("GROUPS")
@@ -96,7 +115,7 @@ def export_xlsx(st):
 def export_json(st):
     src, sheets = build_modified(st)
     keys = ("id", "num", "tweakId", "ids", "category", "name", "status",
-            "groupId", "groupName", "duplicateOf", "cells")
+            "groupId", "groupName", "duplicateOf", "cells", "edited", "original")
     out = {
         "meta": {**src["meta"], "exportedAt": datetime.datetime.now().isoformat(timespec="seconds")},
         "sheets": [{"name": sh["name"], "items": [{k: it[k] for k in keys} for it in sh["items"]]} for sh in sheets],
