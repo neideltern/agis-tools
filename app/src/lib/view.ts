@@ -66,8 +66,8 @@ export function cellValue(it: Item, key: string, sh: Sheet, st: CurationState, i
 
 export interface ViewResult {
   rows: DisplayRow[]
-  order: string[] // visible item ids, for shift-select and select-all
-  stats: { active: number; hidden: number; dups: number; groups: number; matched: number }
+  order: string[] // ids of item rows on screen, for shift-select and select-all (not members of collapsed groups)
+  stats: { shown: number; active: number; hidden: number; dups: number; groups: number; matched: number }
 }
 
 /** Filter, sort and nest the items of one sheet into display rows. */
@@ -105,6 +105,7 @@ export function buildView(
   const rows: DisplayRow[] = []
   const order: string[] = []
   const emitted = new Set<string>()
+  let collapsedCount = 0 // shown items inside collapsed groups
 
   const emitItem = (it: Item, inGroup: boolean, underMain = false) => {
     if (emitted.has(it.id)) return
@@ -143,7 +144,7 @@ export function buildView(
       type: 'group', gid, name: st.groups[gid].name, total: st.groups[gid].members.length,
       inView: members.length, memberIds: vis.map((m) => m.id), collapsed,
     })
-    if (collapsed) { vis.forEach((m) => order.push(m.id)); continue }
+    if (collapsed) { collapsedCount += vis.length; continue }
     for (const m of vis) { emitted.delete(m.id); emitItem(m, true) }
   }
 
@@ -154,7 +155,7 @@ export function buildView(
     else active++
   }
   const groups = new Set(items.map((it) => idx.memberOf.get(it.id)).filter(Boolean)).size
-  return { rows, order, stats: { active, hidden, dups, groups, matched: items.length } }
+  return { rows, order, stats: { shown: order.length + collapsedCount, active, hidden, dups, groups, matched: items.length } }
 }
 
 export function sheetCounts(sh: Sheet, st: CurationState) {

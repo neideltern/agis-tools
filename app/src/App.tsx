@@ -373,7 +373,7 @@ export default function App() {
               Hide items in a store
             </Label>
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-              {view.order.length} shown · {view.stats.active} active · {view.stats.hidden} hidden · {view.stats.dups} duplicates · {plural(view.stats.groups, 'group')}
+              {view.stats.shown} shown · {view.stats.active} active · {view.stats.hidden} hidden · {view.stats.dups} duplicates · {plural(view.stats.groups, 'group')}
             </span>
           </div>
           <FilterChips sheet={sheet} filters={filters} onChange={setFilters} stores={state.stores ?? {}} tags={state.tags ?? {}} />
