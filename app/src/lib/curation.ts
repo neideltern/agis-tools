@@ -112,7 +112,10 @@ export function useCuration() {
     (fn: (draft: CurationState) => void) => {
       const draft: CurationState = structuredClone(stateRef.current)
       draft.edits ??= {}
+      draft.stores ??= {}
+      draft.storeOf ??= {}
       fn(draft)
+      for (const [id, sid] of Object.entries(draft.storeOf)) if (!draft.stores[sid] || !original.has(id)) delete draft.storeOf[id]
       for (const [gid, g] of Object.entries(draft.groups)) {
         g.members = [...new Set(g.members)].filter((m) => original.has(m))
         if (g.members.length < 2) delete draft.groups[gid]
@@ -161,4 +164,43 @@ export function commonName(names: string[]) {
   for (const n of names) while (p && !n.startsWith(p)) p = p.slice(0, -1)
   p = p.replace(/[\s\-–([]+$/, '').trim()
   return p.length >= 3 ? p : (names[0] ?? '')
+}
+
+export function newStoreId() {
+  return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+}
+
+/** Item ids per store. */
+export function storeMembers(st: CurationState) {
+  const m = new Map<string, string[]>()
+  for (const [id, sid] of Object.entries(st.storeOf ?? {})) {
+    if (!m.has(sid)) m.set(sid, [])
+    m.get(sid)!.push(id)
+  }
+  return m
+}
+
+export interface StoreCategory { sheet: string; category: string; count: number }
+
+/** The store category comes from its items: each sheet / sub-category with its item count. */
+export function storeCategories(ids: string[], idx: Index): StoreCategory[] {
+  const m = new Map<string, StoreCategory>()
+  for (const id of ids) {
+    const it = idx.byId.get(id), sh = idx.sheetOf.get(id)
+    if (!it || !sh) continue
+    const k = `${sh.name}|${it.category}`
+    const c = m.get(k) ?? { sheet: sh.name, category: it.category, count: 0 }
+    c.count++
+    m.set(k, c)
+  }
+  return [...m.values()].sort((a, b) => b.count - a.count || a.sheet.localeCompare(b.sheet))
+}
+
+/** Short label of a store category: "WEAPONS", "WEAPONS / Pistol" or "Mixed: WEAPONS, MODS". */
+export function storeCategoryLabel(cats: StoreCategory[]) {
+  if (!cats.length) return '—'
+  const sheets = [...new Set(cats.map((c) => c.sheet))]
+  if (sheets.length > 1) return `Mixed: ${sheets.join(', ')}`
+  if (cats.length === 1) return `${cats[0].sheet} / ${cats[0].category}`
+  return sheets[0]
 }

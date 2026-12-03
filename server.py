@@ -28,6 +28,8 @@ def build_modified(st):
     src = json.loads(SOURCE.read_text())
     hidden, groups, dups = st.get("hidden", {}), st.get("groups", {}), st.get("duplicates", {})
     edits = st.get("edits", {}) or {}
+    stores = st.get("stores", {}) or {}
+    store_of = {i: sid for i, sid in (st.get("storeOf", {}) or {}).items() if sid in stores}
     # manual edits replace cell values; TweakDB ID and COMMAND are never edited
     for sh in src["sheets"]:
         for it in sh["items"]:
@@ -60,6 +62,8 @@ def build_modified(st):
                 "duplicateOf": main or "",
                 "duplicateOfName": item_name(msh, mit) if mit else "",
                 "duplicateOfTweakId": mit["tweakId"] if mit else "",
+                "storeId": store_of.get(it["id"], ""),
+                "storeName": stores[store_of[it["id"]]]["name"] if it["id"] in store_of else "",
             })
         sheets.append({**sh, "items": rows})
     return src, sheets
@@ -79,13 +83,13 @@ def export_xlsx(st):
     for sh in sheets:
         ws = wb.create_sheet(sh["name"])
         cols = [c for c in sh["columns"] if c != "COMMAND"]
-        head = ["SOURCE ID", "#", "STATUS", "GROUP", "DUPLICATE OF", "DUPLICATE OF NAME",
+        head = ["SOURCE ID", "#", "STATUS", "STORE", "GROUP", "DUPLICATE OF", "DUPLICATE OF NAME",
                 "TWEAKDB ID", "CATEGORY", "EDITED FIELDS"]
         ws.append(head + cols + ["COMMAND"])
         for c in ws[1]:
             c.font = bold
         for it in sh["items"]:
-            ws.append([it["id"], it["num"], it["status"], it["groupName"],
+            ws.append([it["id"], it["num"], it["status"], it["storeName"], it["groupName"],
                        it["duplicateOfTweakId"] or it["duplicateOf"], it["duplicateOfName"],
                        it["tweakId"] or " ".join(it["ids"]), it["category"], ", ".join(it["edited"])]
                       + [it["cells"].get(c, "") for c in cols] + [it["cells"].get("COMMAND", "")])
@@ -107,19 +111,62 @@ def export_xlsx(st):
         mem = [m for m in g["members"] if m in by_id]
         gs.append([gid, g["name"], g.get("sheet", ""), len(mem), ", ".join(mem),
                    ", ".join(by_id[m]["tweakId"] for m in mem)])
+    ss = wb.create_sheet("STORES")
+    ss.append(["STORE ID", "NAME", "NETWORK", "CATEGORY", "DESCRIPTION", "SIZE", "ITEM TWEAKDB IDS"])
+    for sid, info in store_list(st, sheets):
+        ss.append([sid, info["name"], info["network"], info["category"], info["description"],
+                   len(info["items"]), ", ".join(info["items"])])
+    for ws in (gs, ss):
+        for c in ws[1]:
+            c.font = bold
     buf = io.BytesIO()
     wb.save(buf)
     return buf.getvalue()
 
 
+NETWORK_LABEL = {"publicnet": "PublicNet", "blackwall": "Blackwall"}
+
+
+def store_list(st, sheets):
+    """Stores with their items (TweakDB IDs) and the category made from those items."""
+    stores = st.get("stores", {}) or {}
+    out = []
+    for sid, s in sorted(stores.items(), key=lambda kv: kv[1].get("createdAt", "")):
+        items, cats = [], {}
+        for sh in sheets:
+            for it in sh["items"]:
+                if it["storeId"] == sid:
+                    items.append(it["tweakId"] or " ".join(it["ids"]))
+                    key = (sh["name"], it["category"])
+                    cats[key] = cats.get(key, 0) + 1
+        sheet_names = sorted({k[0] for k in cats})
+        if not cats:
+            category = ""
+        elif len(sheet_names) > 1:
+            category = "Mixed: " + ", ".join(sheet_names)
+        elif len(cats) == 1:
+            category = " / ".join(next(iter(cats)))
+        else:
+            category = sheet_names[0]
+        out.append((sid, {
+            "name": s.get("name", ""), "description": s.get("description", ""),
+            "network": NETWORK_LABEL.get(s.get("network"), s.get("network", "")),
+            "category": category,
+            "categories": [{"sheet": k[0], "category": k[1], "count": n} for k, n in cats.items()],
+            "items": items,
+        }))
+    return out
+
+
 def export_json(st):
     src, sheets = build_modified(st)
     keys = ("id", "num", "tweakId", "ids", "category", "name", "status",
-            "groupId", "groupName", "duplicateOf", "cells", "edited", "original")
+            "groupId", "groupName", "duplicateOf", "storeId", "storeName", "cells", "edited", "original")
     out = {
         "meta": {**src["meta"], "exportedAt": datetime.datetime.now().isoformat(timespec="seconds")},
         "sheets": [{"name": sh["name"], "items": [{k: it[k] for k in keys} for it in sh["items"]]} for sh in sheets],
         "groups": st.get("groups", {}),
+        "stores": [{"id": sid, **info} for sid, info in store_list(st, sheets)],
     }
     return json.dumps(out, ensure_ascii=False, indent=1).encode()
 
@@ -162,7 +209,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(404)
         try:
             st = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-            for k in ("hidden", "groups", "duplicates"):
+            for k in ("hidden", "groups", "duplicates", "edits", "stores", "storeOf"):
                 if not isinstance(st.get(k, {}), dict):
                     raise ValueError(f"bad {k}")
         except ValueError as e:

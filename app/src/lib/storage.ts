@@ -5,7 +5,7 @@ const STATE_KEY = 'agis-curation:v1'
 export function loadState(): CurationState {
   try {
     const raw = localStorage.getItem(STATE_KEY)
-    if (raw) return { ...EMPTY_STATE, ...JSON.parse(raw) }
+    if (raw) return { ...structuredClone(EMPTY_STATE), ...JSON.parse(raw) }
   } catch { /* storage blocked or bad JSON */ }
   return EMPTY_STATE
 }
@@ -26,13 +26,15 @@ export function countChanges(st: CurationState) {
     groups: Object.keys(st.groups).length,
     duplicates: Object.keys(st.duplicates).length,
     edits: Object.keys(st.edits ?? {}).length,
+    stores: Object.keys(st.stores ?? {}).length,
+    assigned: Object.keys(st.storeOf ?? {}).length,
   }
 }
 
 /* ---------- transfer between instances ---------- */
 
 function referencedIds(st: CurationState) {
-  const ids = new Set<string>([...Object.keys(st.hidden), ...Object.keys(st.edits ?? {})])
+  const ids = new Set<string>([...Object.keys(st.hidden), ...Object.keys(st.edits ?? {}), ...Object.keys(st.storeOf ?? {})])
   for (const [d, m] of Object.entries(st.duplicates)) { ids.add(d); ids.add(m) }
   for (const g of Object.values(st.groups)) g.members.forEach((m) => ids.add(m))
   return ids
@@ -46,7 +48,10 @@ export function buildTransfer(st: CurationState, src: Source, byTweak: (id: stri
     version: 1,
     exportedAt: new Date().toISOString(),
     source: { file: src.meta.file, sha256: src.meta.sha256 },
-    state: { version: 1, hidden: st.hidden, groups: st.groups, duplicates: st.duplicates, edits: st.edits ?? {} },
+    state: {
+      version: 1, hidden: st.hidden, groups: st.groups, duplicates: st.duplicates, edits: st.edits ?? {},
+      stores: st.stores ?? {}, storeOf: st.storeOf ?? {},
+    },
     refs,
   }
 }
@@ -95,7 +100,10 @@ export function planImport(raw: unknown, src: Source): ImportPlan {
     return out
   }
 
-  const st: CurationState = { version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {} }
+  const st: CurationState = {
+    version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {},
+    stores: structuredClone(file.state.stores ?? {}), storeOf: {},
+  }
   for (const id of Object.keys(file.state.hidden ?? {})) {
     const r = resolve(id)
     if (r) st.hidden[r] = 1
@@ -108,6 +116,10 @@ export function planImport(raw: unknown, src: Source): ImportPlan {
     const r = resolve(id)
     if (r) st.edits[r] = { ...cols }
   }
+  for (const [id, sid] of Object.entries(file.state.storeOf ?? {})) {
+    const r = resolve(id)
+    if (r && st.stores[sid]) st.storeOf[r] = sid
+  }
   for (const [gid, g] of Object.entries(file.state.groups ?? {})) {
     const members = g.members.map(resolve).filter((x): x is string => !!x)
     if (members.length >= 2) st.groups[gid] = { ...g, members: [...new Set(members)] }
@@ -117,7 +129,9 @@ export function planImport(raw: unknown, src: Source): ImportPlan {
 
 /** Merge b into a. On conflict b wins; groups sharing members are joined. */
 export function mergeStates(a: CurationState, b: CurationState): CurationState {
-  const out: CurationState = structuredClone({ ...a, edits: a.edits ?? {} })
+  const out: CurationState = structuredClone({ ...a, edits: a.edits ?? {}, stores: a.stores ?? {}, storeOf: a.storeOf ?? {} })
+  Object.assign(out.stores, structuredClone(b.stores ?? {}))
+  Object.assign(out.storeOf, b.storeOf ?? {})
   for (const [id, cols] of Object.entries(b.edits ?? {})) out.edits[id] = { ...out.edits[id], ...cols }
   Object.assign(out.hidden, b.hidden)
   Object.assign(out.duplicates, b.duplicates)

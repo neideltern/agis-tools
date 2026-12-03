@@ -9,7 +9,7 @@ import { TierBadge } from '@/components/Tier'
 import {
   activeFilterCount, facetColumns, filterColumns, RULE_OPS, tierOf, type FilterColumn,
 } from '@/lib/filters'
-import { EMPTY_FILTERS, type Filters, type Item, type Rule, type RuleOp, type Sheet } from '@/lib/types'
+import { EMPTY_FILTERS, type Filters, type Item, type Rule, type RuleOp, type Sheet, type Store } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -17,7 +17,15 @@ interface Props {
   items: Item[] // items of the current category, for value counts
   filters: Filters
   onChange: (f: Filters) => void
+  stores: Record<string, Store>
 }
+
+const storeOpts = (stores: Record<string, Store>) => [
+  { value: 'any', label: 'Any' },
+  { value: 'assigned', label: 'In any store' },
+  { value: 'none', label: 'No store' },
+  ...Object.entries(stores).map(([id, s]) => ({ value: id, label: s.name })),
+]
 
 const GROUP_OPTS = [
   { value: 'any', label: 'Any' },
@@ -52,7 +60,7 @@ function SimpleSelect({ value, items, onChange, className }: {
   )
 }
 
-export function FiltersPanel({ sheet, items, filters, onChange }: Props) {
+export function FiltersPanel({ sheet, items, filters, onChange, stores }: Props) {
   const facets = useMemo(() => facetColumns(sheet), [sheet])
   const cols = useMemo(() => filterColumns(sheet), [sheet])
   const counts = useMemo(() => {
@@ -102,6 +110,12 @@ export function FiltersPanel({ sheet, items, filters, onChange }: Props) {
               Edits
               <SimpleSelect value={filters.edited ?? 'any'} items={EDITED_OPTS} className="w-44"
                 onChange={(v) => onChange({ ...filters, edited: v as Filters['edited'] })} />
+            </label>
+            <label className="grid gap-1.5 text-xs font-medium text-muted-foreground">
+              Store
+              <SimpleSelect value={stores[filters.store] || ['any', 'none', 'assigned'].includes(filters.store) ? filters.store : 'any'}
+                items={storeOpts(stores)} className="w-48"
+                onChange={(v) => onChange({ ...filters, store: v })} />
             </label>
           </section>
 
@@ -191,7 +205,9 @@ function RuleRow({ rule, cols, onChange, onRemove }: {
 }
 
 /** Removable chips for the active filters, shown under the toolbar. */
-export function FilterChips({ sheet, filters, onChange }: { sheet: Sheet; filters: Filters; onChange: (f: Filters) => void }) {
+export function FilterChips({ sheet, filters, onChange, stores }: {
+  sheet: Sheet; filters: Filters; onChange: (f: Filters) => void; stores: Record<string, Store>
+}) {
   const label = (key: string) => filterColumns(sheet).find((c) => c.key === key)?.label ?? key
   const chips: { key: string; text: string; clear: () => void }[] = []
   for (const [col, vals] of Object.entries(filters.facets)) {
@@ -220,6 +236,11 @@ export function FilterChips({ sheet, filters, onChange }: { sheet: Sheet; filter
   if ((filters.edited ?? 'any') !== 'any') chips.push({
     key: 'e', text: EDITED_OPTS.find((o) => o.value === filters.edited)!.label,
     clear: () => onChange({ ...filters, edited: 'any' }),
+  })
+  const store = storeOpts(stores).find((o) => o.value === (filters.store ?? 'any'))
+  if (store && store.value !== 'any') chips.push({
+    key: 's', text: `Store: ${store.label}`,
+    clear: () => onChange({ ...filters, store: 'any' }),
   })
   if (!chips.length) return null
   return (

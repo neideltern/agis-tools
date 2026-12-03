@@ -14,8 +14,10 @@ import {
 } from '@/lib/storage'
 import { EMPTY_STATE, type CurationState, type Source } from '@/lib/types'
 
-const summary = (c: { hidden: number; groups: number; duplicates: number; edits: number }) =>
-  `${c.hidden} hidden · ${c.groups} group${c.groups === 1 ? '' : 's'} · ${c.duplicates} duplicate${c.duplicates === 1 ? '' : 's'} · ${c.edits} edited item${c.edits === 1 ? '' : 's'}`
+const n = (k: number, word: string) => `${k} ${word}${k === 1 ? '' : 's'}`
+const summary = (c: ReturnType<typeof countChanges>) =>
+  `${c.hidden} hidden · ${n(c.groups, 'group')} · ${n(c.duplicates, 'duplicate')} · ${n(c.edits, 'edited item')} · `
+  + `${n(c.stores, 'store')} (${n(c.assigned, 'item')} assigned)`
 
 interface Props {
   source: Source

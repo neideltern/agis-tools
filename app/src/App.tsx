@@ -1,7 +1,9 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { Search, Undo2 } from 'lucide-react'
+import { LayoutList, Search, Store as StoreIcon, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { BulkBar } from '@/components/BulkBar'
+import { ColumnsMenu } from '@/components/ColumnsMenu'
+import { StoreAssignDialog, StoreDialog, storeOptions, StoresPage, type StoreDraft } from '@/components/Stores'
 import { DataMenu } from '@/components/DataMenu'
 import { BulkEditDialog, DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
 import { FilterChips, FiltersPanel } from '@/components/FiltersPanel'
@@ -13,16 +15,20 @@ import { Label } from '@/components/ui/label'
 import { Toaster } from '@/components/ui/sonner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { commonName, editableColumns, nameOf, newGroupId, useCuration, type SaveStatus } from '@/lib/curation'
+import {
+  commonName, editableColumns, nameOf, newGroupId, newStoreId, storeCategories, useCuration, type SaveStatus,
+} from '@/lib/curation'
 import { usePrefs } from '@/lib/prefs'
 import { EMPTY_FILTERS, type Filters, type Item, type Sheet, type UiPrefs } from '@/lib/types'
-import { buildView, columnsFor, sheetCounts } from '@/lib/view'
+import { buildView, columnsFor, columnWidth, sheetCounts } from '@/lib/view'
 
 type DialogState =
   | { kind: 'group'; ids: string[]; involved: string[]; defaultName: string }
   | { kind: 'rename'; gid: string }
   | { kind: 'dup'; ids: string[]; defaultMain: string }
   | { kind: 'edit'; ids: string[] }
+  | { kind: 'store'; ids: string[] }
+  | { kind: 'newStore'; ids: string[] } // create a store, then assign these items
   | null
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
@@ -101,6 +107,9 @@ export default function App() {
 
   if (cur.error) return <div className="p-8 text-destructive">Cannot load data: {cur.error}. Is server.py running?</div>
   if (!source || !index || !sheet || !view) return <div className="p-8 text-muted-foreground">Loading…</div>
+
+  const page = prefs.page ?? 'items'
+  const stores = storeOptions(state.stores ?? {})
 
   const ids = [...selected]
   const filters = prefs.filters[sheet.name] ?? EMPTY_FILTERS
@@ -181,6 +190,38 @@ export default function App() {
     })
   }
 
+  /** Put items in a store (null: take them out). One store per item. */
+  const assignStore = (targets: string[], storeId: string | null) => {
+    mutate((d) => {
+      for (const id of targets) {
+        if (storeId) d.storeOf[id] = storeId
+        else delete d.storeOf[id]
+      }
+    })
+    const name = storeId ? state.stores[storeId]?.name : null
+    notify(name ? `${plural(targets.length, 'item')} → ${name}` : `${plural(targets.length, 'item')} removed from the store`)
+  }
+
+  const createStore = (draft: StoreDraft, assign: string[] = []) => {
+    const sid = newStoreId()
+    mutate((d) => {
+      d.stores[sid] = { ...draft, createdAt: new Date().toISOString() }
+      for (const id of assign) d.storeOf[id] = sid
+    })
+    notify(`Store "${draft.name}" created${assign.length ? ` with ${plural(assign.length, 'item')}` : ''}`)
+  }
+
+  const showStoreItems = (sid: string, sheetName: string) => {
+    const name = sheetName || sheet.name
+    setPrefs((p) => ({
+      page: 'items',
+      sheet: name,
+      cat: { ...p.cat, [name]: '*' },
+      filters: { ...p.filters, [name]: { ...(p.filters[name] ?? EMPTY_FILTERS), store: sid } },
+    }))
+    clearSel()
+  }
+
   const toggleGroup = (gid: string) =>
     setPrefs((p) => {
       const expandedGroups = { ...p.expandedGroups }
@@ -218,6 +259,16 @@ export default function App() {
           <div className="font-semibold tracking-wide whitespace-nowrap">
             AGIS <span className="font-normal text-muted-foreground">item curator</span>
           </div>
+          <Tabs value={page} onValueChange={(v) => { setPrefs({ page: v as 'items' | 'stores' }); clearSel() }}>
+            <TabsList>
+              <TabsTrigger value="items" className="px-2.5"><LayoutList />Items</TabsTrigger>
+              <TabsTrigger value="stores" className="px-2.5">
+                <StoreIcon />Stores
+                <span className="text-xs font-normal text-muted-foreground tabular-nums">{stores.length}</span>
+              </TabsTrigger>
+            </TabsList>
+          </Tabs>
+          {page === 'stores' ? <div className="flex-1" /> : (
           <Tabs value={sheet.name} onValueChange={(v) => setSheet(String(v))} className="min-w-0 flex-1">
             <TabsList className="max-w-full justify-start overflow-x-auto">
               {source.sheets.map((s) => (
@@ -228,6 +279,7 @@ export default function App() {
               ))}
             </TabsList>
           </Tabs>
+          )}
           <SaveIndicator status={cur.status} />
           <Button variant="ghost" size="sm" disabled={!cur.canUndo} onClick={undo} title="Undo (⌘Z)">
             <Undo2 />Undo
@@ -240,6 +292,23 @@ export default function App() {
           />
         </header>
 
+        {page === 'stores' ? (
+          <StoresPage
+            state={state}
+            index={index}
+            onCreate={(d) => createStore(d)}
+            onUpdate={(sid, d) => {
+              mutate((x) => { if (x.stores[sid]) x.stores[sid] = { ...x.stores[sid], ...d } })
+              notify(`Store "${d.name}" saved`)
+            }}
+            onDelete={(sid) => {
+              const name = state.stores[sid]?.name
+              mutate((x) => { delete x.stores[sid] })
+              notify(`Store "${name}" deleted`)
+            }}
+            onShowItems={showStoreItems}
+          />
+        ) : (<>
         {/* categories */}
         <Tabs value={curCat} onValueChange={(v) => setCat(String(v))}>
           <TabsList className="w-full flex-wrap justify-start gap-0.5 group-data-horizontal/tabs:h-auto">
@@ -261,7 +330,8 @@ export default function App() {
                 className="pl-8"
               />
             </div>
-            <FiltersPanel sheet={sheet} items={catItems} filters={filters} onChange={setFilters} />
+            <FiltersPanel sheet={sheet} items={catItems} filters={filters} onChange={setFilters} stores={state.stores ?? {}} />
+            <ColumnsMenu sheet={sheet} prefs={prefs} setPrefs={setPrefs} />
             <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showHidden" label="Show hidden" />
             <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showDups" label="Show duplicates" />
             <Label className="cursor-pointer font-normal text-muted-foreground" title="Hide items marked ICONIC">
@@ -272,12 +342,11 @@ export default function App() {
               <Checkbox checked={prefs.iconic === 'only'} onCheckedChange={(on) => setPrefs({ iconic: on ? 'only' : 'all' })} />
               Only iconic
             </Label>
-            <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showCommand" label="COMMAND column" />
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
               {view.order.length} shown · {view.stats.active} active · {view.stats.hidden} hidden · {view.stats.dups} duplicates · {plural(view.stats.groups, 'group')}
             </span>
           </div>
-          <FilterChips sheet={sheet} filters={filters} onChange={setFilters} />
+          <FilterChips sheet={sheet} filters={filters} onChange={setFilters} stores={state.stores ?? {}} />
         </div>
 
         <ItemTable
@@ -303,12 +372,17 @@ export default function App() {
             editField([id], column, value)
             notify(value === null ? `${column}: back to the source value` : `${column} edited`)
           }}
+          widths={columns.map((c) => columnWidth(sheet, prefs, c))}
+          onResize={(key, w) => setPrefs((p) => ({ widths: { ...p.widths, [sheet.name]: { ...p.widths?.[sheet.name], [key]: w } } }))}
+          stores={stores}
+          onStore={(id, sid) => assignStore([id], sid)}
         />
+        </>)}
         <div className="h-4 shrink-0" />
       </div>
 
       <BulkBar
-        count={ids.length}
+        count={page === 'items' ? ids.length : 0}
         canHide={ids.some((id) => !state.hidden[id])}
         canUnhide={ids.some((id) => !!state.hidden[id])}
         canGroup={ids.length >= 2}
@@ -322,6 +396,7 @@ export default function App() {
         onDup={openDup}
         onUndup={undupSelected}
         onEdit={() => setDialog({ kind: 'edit', ids })}
+        onStore={() => setDialog({ kind: 'store', ids })}
         onClear={clearSel}
       />
 
@@ -388,6 +463,20 @@ export default function App() {
           notify(value === null ? `${column} reset on ${plural(dialog.ids.length, 'item')}` : `${column} set on ${plural(dialog.ids.length, 'item')}`)
         }}
       />
+      <StoreAssignDialog
+        open={dialog?.kind === 'store'}
+        onOpenChange={(o) => { if (!o) setDialog((d) => (d?.kind === 'store' ? null : d)) }}
+        count={dialog?.kind === 'store' ? dialog.ids.length : 0}
+        stores={stores}
+        onSubmit={(sid) => { if (dialog?.kind === 'store') assignStore(dialog.ids, sid) }}
+        onCreate={() => { if (dialog?.kind === 'store') setDialog({ kind: 'newStore', ids: dialog.ids }) }}
+      />
+      <StoreDialog
+        open={dialog?.kind === 'newStore'}
+        onOpenChange={(o) => { if (!o) setDialog(null) }}
+        categories={dialog?.kind === 'newStore' ? storeCategories(dialog.ids, index) : []}
+        onSubmit={(d) => { if (dialog?.kind === 'newStore') createStore(d, dialog.ids) }}
+      />
       <Toaster position="bottom-right" />
     </TooltipProvider>
   )
@@ -402,7 +491,7 @@ function CatTrigger({ value, label, n }: { value: string; label: string; n: numb
   )
 }
 
-type BoolKey = 'showHidden' | 'showDups' | 'showCommand'
+type BoolKey = 'showHidden' | 'showDups'
 
 function PrefCheck({ prefs, setPrefs, k, label }: {
   prefs: UiPrefs

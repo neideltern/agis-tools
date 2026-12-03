@@ -7,18 +7,21 @@ into a clean set for the A.G.I.S. stores.
 
 - **Source table**: `data/source.json`, built from `data/raw/*.xlsx` by `scripts/extract.py`.
   Read-only: the tool never changes it.
-- **Changes**: hidden items, groups, duplicate marks and field edits. They are saved in the
+- **Changes**: hidden items, groups, duplicate marks, field edits and stores. They are saved in the
   browser (`localStorage`, key `agis-curation:v1`) after every action.
   - `hidden`: `{ itemId: 1 }`
   - `groups`: `{ groupId: { name, sheet, members: [itemId] } }`, for example tiers or skins of one item
   - `duplicates`: `{ duplicateId: mainId }`
   - `edits`: `{ itemId: { column: newValue } }`, values changed by hand
+  - `stores`: `{ storeId: { name, description, network: "publicnet" | "blackwall", createdAt } }`
+  - `storeOf`: `{ itemId: storeId }`, one store per item
 
   The item id is `SHEET:excelRow` (for example `WEAPONS:6`).
 - **Modified table**: source + changes. Data → Download .xlsx / .json. The xlsx has
-  STATUS, GROUP, DUPLICATE OF, TWEAKDB ID and EDITED FIELDS columns, all source columns
-  and a GROUPS sheet. Cells edited by hand have an amber fill and a comment with the source value.
-  The .json has `edited` (column names) and `original` (source values) for each item.
+  STATUS, STORE, GROUP, DUPLICATE OF, TWEAKDB ID and EDITED FIELDS columns, all source columns,
+  a GROUPS sheet and a STORES sheet (name, network, category, description, item TweakDB IDs). Cells edited by hand have an amber fill and a comment with the source value.
+  The .json has `edited` (column names), `original` (source values), `storeId` and `storeName`
+  for each item, and a `stores` list.
 
 ### Move changes to another instance
 
@@ -77,6 +80,16 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
 - **Search syntax**: `word`, `-word`, `"two words"`, `column:value` (column name prefix,
   for example `tier:5`, `tag:2.0`), `id:` (TweakDB ID), `name:`, `cmd:`, and `-tag:patch` to exclude.
 - **Hide iconic / Only iconic** toggles in the toolbar hide iconic items or show only them (applies to all sheets).
+- **Stores** page (header switch Items / Stores): **New store** asks for a name, an optional
+  description and the network (PublicNet or Blackwall). The item category is not typed in:
+  it is made from the items in the store (sheet / sub-category with counts; "Mixed" when
+  the items come from more than one sheet). Edit, delete (items stay in the table) and
+  **Show items** (opens the Items table filtered by that store).
+- **Store column**: a dropdown in each row puts the item in one store or takes it out.
+  Bulk bar → **Store…** does the same for all selected items, or creates a new store with them.
+  Filters → Store shows items of one store, of any store or with no store.
+- **Columns** menu: show or hide columns (per sheet; COMMAND is hidden by default), reset widths.
+  Drag the right edge of a column header to resize it. Widths are kept per sheet.
 - Keys: `/` search, `Esc` clear selection, `⌘Z` undo.
 
 If a new .xlsx version moves rows, the `SHEET:row` ids change. Export the changes

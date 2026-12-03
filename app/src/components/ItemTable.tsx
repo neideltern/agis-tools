@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState } from 'react'
+import { memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ChevronDown, ChevronRight, CornerDownRight, Pencil, RotateCcw, Ungroup } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -7,14 +7,15 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { editableColumns, nameOf, type Index } from '@/lib/curation'
 import { tierOf } from '@/lib/filters'
-import { cellValue, type Column, type DisplayRow } from '@/lib/view'
+import { cellValue, MIN_WIDTH, type Column, type DisplayRow } from '@/lib/view'
+import { StoreSelect, type storeOptions } from '@/components/Stores'
 import { TierBadge, TierDot } from '@/components/Tier'
 import type { CurationState, Item, Sheet, SortState } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 const ROW_H = 34
 
-const WIDTH: Record<Column['kind'], number> = { num: 56, name: 290, tid: 300, tier: 130, cell: 150, cmd: 380, status: 230 }
+type StoreOpts = ReturnType<typeof storeOptions>
 
 interface Props {
   sheet: Sheet
@@ -34,6 +35,10 @@ interface Props {
   onGroupRename: (gid: string) => void
   onGroupUngroup: (gid: string) => void
   onEdit: (id: string, column: string, value: string | null) => void // null: back to the source value
+  widths: number[] // one per column
+  onResize: (key: string, width: number) => void
+  stores: StoreOpts
+  onStore: (id: string, storeId: string | null) => void
 }
 
 type Editing = { id: string; column: string } | null
@@ -62,12 +67,39 @@ export function ItemTable(p: Props) {
     return [...vals].sort()
   }, [editing, p.sheet])
 
+  // live width while dragging a resize handle; saved on release
+  const [drag, setDrag] = useState<{ key: string; width: number } | null>(null)
+  const resized = useRef(false)
+  const widthOf = (i: number) => (drag?.key === p.columns[i].key ? drag.width : p.widths[i])
+  const total = 40 + p.columns.reduce((n, _, i) => n + widthOf(i), 0)
+
+  const startResize = (e: ReactPointerEvent, key: string, start: number) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const x0 = e.clientX
+    let w = start
+    resized.current = true
+    const move = (ev: PointerEvent) => { w = Math.max(MIN_WIDTH, Math.round(start + ev.clientX - x0)); setDrag({ key, width: w }) }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      document.body.style.cursor = ''
+      setDrag(null)
+      if (w !== start) p.onResize(key, w)
+      setTimeout(() => { resized.current = false }) // skip the click that ends the drag
+    }
+    document.body.style.cursor = 'col-resize'
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
   return (
     <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto rounded-lg border bg-card pb-20">
-      <table className="w-full table-fixed border-separate border-spacing-0 text-sm">
+      {/* the last column takes the free space when the table is narrower than the view */}
+      <table className="table-fixed border-separate border-spacing-0 text-sm" style={{ width: total, minWidth: '100%' }}>
         <colgroup>
           <col style={{ width: 40 }} />
-          {p.columns.map((c) => <col key={c.key} style={{ width: WIDTH[c.kind] }} />)}
+          {p.columns.map((c, i) => <col key={c.key} style={i === p.columns.length - 1 ? undefined : { width: widthOf(i) }} />)}
         </colgroup>
         <thead className="sticky top-0 z-10 bg-card">
           <tr>
@@ -79,14 +111,26 @@ export function ItemTable(p: Props) {
                 aria-label="Select all visible"
               />
             </th>
-            {p.columns.map((c) => (
+            {p.columns.map((c, i) => (
               <th
                 key={c.key}
-                onClick={() => p.onSort(c.key)}
-                className="cursor-pointer truncate border-b px-2 py-2 text-left text-xs font-medium text-muted-foreground select-none hover:text-foreground"
+                onClick={() => { if (!resized.current) p.onSort(c.key) }}
+                className="group/th relative cursor-pointer truncate border-b px-2 py-2 text-left text-xs font-medium text-muted-foreground select-none hover:text-foreground"
               >
                 {c.label}
                 {p.sort?.key === c.key && <span className="ml-1">{p.sort.dir > 0 ? '↑' : '↓'}</span>}
+                <span
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={`Resize ${c.label}`}
+                  title="Drag to resize"
+                  onPointerDown={(e) => startResize(e, c.key, widthOf(i))}
+                  onClick={(e) => e.stopPropagation()}
+                  className={cn(
+                    'absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize after:absolute after:top-1.5 after:bottom-1.5 after:left-1/2 after:w-px after:bg-border group-hover/th:after:bg-foreground/30 hover:after:w-0.5 hover:after:bg-primary',
+                    drag?.key === c.key && 'after:w-0.5 after:bg-primary',
+                  )}
+                />
               </th>
             ))}
           </tr>
@@ -134,6 +178,8 @@ export function ItemTable(p: Props) {
                 expanded={p.expandedMains.has(row.item.id)}
                 onRowClick={p.onRowClick}
                 onToggleMain={p.onToggleMain}
+                stores={p.stores}
+                onStore={p.onStore}
                 editable={editable}
                 editingColumn={editing?.id === row.item.id ? editing.column : null}
                 onStartEdit={(column) => setEditing({ id: row.item.id, column })}
@@ -165,6 +211,8 @@ interface RowProps {
   expanded: boolean
   onRowClick: (id: string, shift: boolean) => void
   onToggleMain: (id: string) => void
+  stores: StoreOpts
+  onStore: (id: string, storeId: string | null) => void
   editable: Set<string>
   editingColumn: string | null
   onStartEdit: (column: string) => void
@@ -206,6 +254,14 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
       </td>
       {r.columns.map((c) => {
         if (c.kind === 'status') return <td key={c.key} className="border-b px-2" data-no-row><Status {...r} /></td>
+        if (c.kind === 'store') {
+          return (
+            <td key={c.key} className={cn('border-b px-1', dimmed && 'opacity-50')} data-no-row>
+              <StoreSelect value={st.storeOf?.[it.id]} stores={r.stores} onChange={(sid) => r.onStore(it.id, sid)}
+                className="h-7 border-transparent bg-transparent shadow-none hover:border-input dark:bg-transparent" />
+            </td>
+          )
+        }
         const val = String(cellValue(it, c.key, r.sheet, st, r.index))
         const col = sourceColumn(c, r.sheet, r.editable)
         const edited = !!col && !!edits && col in edits

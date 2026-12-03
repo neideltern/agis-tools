@@ -5,26 +5,50 @@ import { EMPTY_FILTERS, type CurationState, type Item, type Sheet, type UiPrefs 
 export interface Column {
   key: string
   label: string
-  kind: 'num' | 'name' | 'tid' | 'tier' | 'cell' | 'cmd' | 'status'
+  kind: 'num' | 'name' | 'tid' | 'tier' | 'cell' | 'cmd' | 'store' | 'status'
 }
+
+export const DEFAULT_WIDTH: Record<Column['kind'], number> = {
+  num: 56, name: 290, tid: 300, tier: 130, cell: 150, cmd: 380, store: 170, status: 230,
+}
+export const MIN_WIDTH = 48
+const HIDDEN_BY_DEFAULT = new Set(['COMMAND'])
+const ALWAYS_SHOWN = new Set(['#name'])
+
+export const canHideColumn = (key: string) => !ALWAYS_SHOWN.has(key)
 
 export type DisplayRow =
   | { type: 'group'; gid: string; name: string; total: number; inView: number; memberIds: string[]; collapsed: boolean }
   | { type: 'item'; item: Item; inGroup: boolean; underMain: boolean }
 
-export function columnsFor(sh: Sheet, prefs: UiPrefs): Column[] {
+/** Every column the sheet can show, in display order. */
+export function allColumnsFor(sh: Sheet, prefs: UiPrefs): Column[] {
   const cur = prefs.cat[sh.name] ?? '*'
   const skip = new Set(['COMMAND', sh.nameColumn ?? ''])
   if (cur !== '*') skip.add(sh.categoryColumn)
-  const cols: Column[] = [
+  return [
     { key: '#num', label: '#', kind: 'num' },
     { key: '#name', label: sh.nameColumn ?? 'NAME', kind: 'name' },
     { key: '#tid', label: 'TWEAKDB ID', kind: 'tid' },
+    { key: '#store', label: 'STORE', kind: 'store' },
     ...sh.columns.filter((c) => !skip.has(c)).map((c): Column => ({ key: c, label: c, kind: c === 'TIER' ? 'tier' : 'cell' })),
+    { key: 'COMMAND', label: 'COMMAND', kind: 'cmd' },
+    { key: '#status', label: 'STATUS', kind: 'status' },
   ]
-  if (prefs.showCommand) cols.push({ key: 'COMMAND', label: 'COMMAND', kind: 'cmd' })
-  cols.push({ key: '#status', label: 'STATUS', kind: 'status' })
-  return cols
+}
+
+export function isColumnShown(sh: Sheet, prefs: UiPrefs, key: string) {
+  if (!canHideColumn(key)) return true
+  return prefs.columns?.[sh.name]?.[key] ?? !HIDDEN_BY_DEFAULT.has(key)
+}
+
+/** Columns shown in the table (column settings applied). */
+export function columnsFor(sh: Sheet, prefs: UiPrefs): Column[] {
+  return allColumnsFor(sh, prefs).filter((c) => isColumnShown(sh, prefs, c.key))
+}
+
+export function columnWidth(sh: Sheet, prefs: UiPrefs, c: Column) {
+  return prefs.widths?.[sh.name]?.[c.key] ?? DEFAULT_WIDTH[c.kind]
 }
 
 export function cellValue(it: Item, key: string, sh: Sheet, st: CurationState, idx: Index): string | number {
@@ -32,6 +56,7 @@ export function cellValue(it: Item, key: string, sh: Sheet, st: CurationState, i
     case '#num': return it.num
     case '#name': return nameOf(it, sh)
     case '#tid': return it.tweakId || it.ids.join(' ')
+    case '#store': return st.stores?.[st.storeOf?.[it.id] ?? '']?.name ?? ''
     case '#status': return (st.hidden[it.id] ? 'a' : '') + (st.duplicates[it.id] ? 'b' : '') + (idx.memberOf.get(it.id) ?? '')
     default: return it.cells[key] ?? ''
   }

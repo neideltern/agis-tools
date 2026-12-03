@@ -32,16 +32,30 @@ export interface Group {
   members: string[]
 }
 
+export type Network = 'publicnet' | 'blackwall'
+
+/** A store of the mod. Its category is not stored: it comes from the items assigned to it. */
+export interface Store {
+  name: string
+  description: string
+  network: Network // PublicNet (regular net) or Blackwall (behind the wall)
+  createdAt: string
+}
+
 export interface CurationState {
   version: 1
   hidden: Record<string, 1>
   groups: Record<string, Group>
   duplicates: Record<string, string> // duplicateId -> mainId
   edits: Record<string, Record<string, string>> // itemId -> column -> new value (TweakDB ID is never edited)
+  stores: Record<string, Store>
+  storeOf: Record<string, string> // itemId -> storeId (one store per item)
   updatedAt?: string
 }
 
-export const EMPTY_STATE: CurationState = { version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {} }
+export const EMPTY_STATE: CurationState = {
+  version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {}, stores: {}, storeOf: {},
+}
 
 /** File written by "Export changes" and read by "Import changes". */
 export interface TransferFile {
@@ -70,18 +84,21 @@ export interface Filters {
   group: 'any' | 'grouped' | 'ungrouped'
   dup: 'any' | 'main' | 'duplicate' | 'unmarked'
   edited: 'any' | 'edited' | 'unedited'
+  store: string // 'any' | 'none' | 'assigned' | storeId
 }
 
-export const EMPTY_FILTERS: Filters = { facets: {}, rules: [], group: 'any', dup: 'any', edited: 'any' }
+export const EMPTY_FILTERS: Filters = { facets: {}, rules: [], group: 'any', dup: 'any', edited: 'any', store: 'any' }
 
 export interface UiPrefs {
   sheet: string | null
   cat: Record<string, string>
   showHidden: boolean
   showDups: boolean
-  showCommand: boolean
   iconic: 'all' | 'hide' | 'only' // iconic items: show all, hide them, or show only them
   sort: SortState
   expandedGroups: Record<string, 1> // groups are collapsed unless listed here
   filters: Record<string, Filters> // per sheet
+  page: 'items' | 'stores'
+  columns: Record<string, Record<string, boolean>> // sheet -> column key -> shown (overrides the default)
+  widths: Record<string, Record<string, number>> // sheet -> column key -> width in px
 }
