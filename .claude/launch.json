@@ -1,0 +1,17 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "agis-curator",
+      "runtimeExecutable": "/Users/oda/agis-tools/.venv/bin/python",
+      "runtimeArgs": ["/Users/oda/agis-tools/server.py", "8765"],
+      "port": 8765
+    },
+    {
+      "name": "agis-curator-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "/Users/oda/agis-tools/app", "run", "dev"],
+      "port": 5173
+    }
+  ]
+}

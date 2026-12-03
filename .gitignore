@@ -1,0 +1,14 @@
+# environments and dependencies
+.venv/
+app/node_modules/
+__pycache__/
+
+# build and generated data
+web/dist/
+data/source.json
+data/export/
+data/backups/
+
+# local tool settings
+.claude/settings.local.json
+.DS_Store

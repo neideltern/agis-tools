@@ -1,0 +1,137 @@
+import { nameOf, type Index } from './curation'
+import { makeMatcher, parseQuery } from './filters'
+import { EMPTY_FILTERS, type CurationState, type Item, type Sheet, type UiPrefs } from './types'
+
+export interface Column {
+  key: string
+  label: string
+  kind: 'num' | 'name' | 'tid' | 'tier' | 'cell' | 'cmd' | 'status'
+}
+
+export type DisplayRow =
+  | { type: 'group'; gid: string; name: string; total: number; inView: number; memberIds: string[]; collapsed: boolean }
+  | { type: 'item'; item: Item; inGroup: boolean; underMain: boolean }
+
+export function columnsFor(sh: Sheet, prefs: UiPrefs): Column[] {
+  const cur = prefs.cat[sh.name] ?? '*'
+  const skip = new Set(['COMMAND', sh.nameColumn ?? ''])
+  if (cur !== '*') skip.add(sh.categoryColumn)
+  const cols: Column[] = [
+    { key: '#num', label: '#', kind: 'num' },
+    { key: '#name', label: sh.nameColumn ?? 'NAME', kind: 'name' },
+    { key: '#tid', label: 'TWEAKDB ID', kind: 'tid' },
+    ...sh.columns.filter((c) => !skip.has(c)).map((c): Column => ({ key: c, label: c, kind: c === 'TIER' ? 'tier' : 'cell' })),
+  ]
+  if (prefs.showCommand) cols.push({ key: 'COMMAND', label: 'COMMAND', kind: 'cmd' })
+  cols.push({ key: '#status', label: 'STATUS', kind: 'status' })
+  return cols
+}
+
+export function cellValue(it: Item, key: string, sh: Sheet, st: CurationState, idx: Index): string | number {
+  switch (key) {
+    case '#num': return it.num
+    case '#name': return nameOf(it, sh)
+    case '#tid': return it.tweakId || it.ids.join(' ')
+    case '#status': return (st.hidden[it.id] ? 'a' : '') + (st.duplicates[it.id] ? 'b' : '') + (idx.memberOf.get(it.id) ?? '')
+    default: return it.cells[key] ?? ''
+  }
+}
+
+export interface ViewResult {
+  rows: DisplayRow[]
+  order: string[] // visible item ids, for shift-select and select-all
+  stats: { active: number; hidden: number; dups: number; groups: number; matched: number }
+}
+
+/** Filter, sort and nest the items of one sheet into display rows. */
+export function buildView(
+  sh: Sheet, st: CurationState, idx: Index, prefs: UiPrefs, query: string, expandedMains: Set<string>,
+): ViewResult {
+  const cur = prefs.cat[sh.name] ?? '*'
+  const filters = prefs.filters[sh.name] ?? EMPTY_FILTERS
+  const match = makeMatcher(sh, filters, parseQuery(query, sh), st, idx)
+  const inCat = sh.items.filter((it) => cur === '*' || it.category === cur)
+  let items = inCat.filter(match)
+  if (prefs.sort) {
+    const { key, dir } = prefs.sort
+    const vals = new Map(items.map((it) => [it.id, cellValue(it, key, sh, st, idx)]))
+    const numeric = [...vals.values()].every((v) => v === '' || !isNaN(Number(v)))
+    items = [...items].sort((a, b) => {
+      const x = vals.get(a.id)!, y = vals.get(b.id)!
+      const r = numeric ? (Number(x) || 0) - (Number(y) || 0) : String(x).localeCompare(String(y), 'en', { numeric: true })
+      return r * dir || a.row - b.row
+    })
+  }
+
+  const shown = (it: Item) => {
+    if (st.hidden[it.id] && !prefs.showHidden) return false
+    const main = st.duplicates[it.id]
+    if (main && !prefs.showDups && !expandedMains.has(main)) return false
+    return true
+  }
+
+  const rows: DisplayRow[] = []
+  const order: string[] = []
+  const emitted = new Set<string>()
+
+  const emitItem = (it: Item, inGroup: boolean, underMain = false) => {
+    if (emitted.has(it.id)) return
+    emitted.add(it.id)
+    if (!shown(it)) return
+    order.push(it.id)
+    rows.push({ type: 'item', item: it, inGroup, underMain })
+    const ds = idx.dupsOf.get(it.id)
+    if (ds && expandedMains.has(it.id) && !prefs.showDups) {
+      for (const d of ds) {
+        const di = idx.byId.get(d)
+        if (di) emitItem(di, inGroup, true)
+      }
+    }
+  }
+
+  // members of each group present in the current (filtered, sorted) list
+  const groupMembers = new Map<string, Item[]>()
+  for (const it of items) {
+    const gid = idx.memberOf.get(it.id)
+    if (!gid) continue
+    if (!groupMembers.has(gid)) groupMembers.set(gid, [])
+    groupMembers.get(gid)!.push(it)
+  }
+
+  for (const it of items) {
+    if (emitted.has(it.id)) continue
+    const gid = idx.memberOf.get(it.id)
+    if (!gid) { emitItem(it, false); continue }
+    const members = groupMembers.get(gid)!
+    const vis = members.filter(shown)
+    members.forEach((m) => emitted.add(m.id))
+    if (!vis.length) continue
+    const collapsed = !!prefs.collapsed[gid]
+    rows.push({
+      type: 'group', gid, name: st.groups[gid].name, total: st.groups[gid].members.length,
+      inView: members.length, memberIds: vis.map((m) => m.id), collapsed,
+    })
+    if (collapsed) { vis.forEach((m) => order.push(m.id)); continue }
+    for (const m of vis) { emitted.delete(m.id); emitItem(m, true) }
+  }
+
+  let active = 0, hidden = 0, dups = 0
+  for (const it of inCat) {
+    if (st.hidden[it.id]) hidden++
+    else if (st.duplicates[it.id]) dups++
+    else active++
+  }
+  const groups = new Set(items.map((it) => idx.memberOf.get(it.id)).filter(Boolean)).size
+  return { rows, order, stats: { active, hidden, dups, groups, matched: items.length } }
+}
+
+export function sheetCounts(sh: Sheet, st: CurationState) {
+  let active = 0
+  const byCat = new Map<string, number>()
+  for (const it of sh.items) {
+    if (st.hidden[it.id] || st.duplicates[it.id]) continue
+    active++
+    byCat.set(it.category, (byCat.get(it.category) ?? 0) + 1)
+  }
+  return { active, byCat }
+}
