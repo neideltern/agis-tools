@@ -22,7 +22,7 @@ import {
 import { usePrefs } from '@/lib/prefs'
 import { cn } from '@/lib/utils'
 import { EMPTY_FILTERS, type Filters, type Item, type Sheet, type UiPrefs } from '@/lib/types'
-import { buildView, columnsFor, columnWidth, hideStoredActive, sheetCounts } from '@/lib/view'
+import { buildView, columnsFor, columnWidth, hideStoredActive, viewCounts } from '@/lib/view'
 
 type DialogState =
   | { kind: 'group'; ids: string[]; involved: string[]; defaultName: string }
@@ -54,6 +54,12 @@ export default function App() {
     () => (sheet && index ? buildView(sheet, state, index, prefs, deferredQuery, expandedMains) : null),
     [sheet, state, index, prefs, deferredQuery, expandedMains],
   )
+  // tab counters: what each sheet / category would show with the current search, filters and toggles
+  const counts = useMemo(() => {
+    const m = new Map<string, ReturnType<typeof viewCounts>>()
+    if (source && index) for (const s of source.sheets) m.set(s.name, viewCounts(s, state, index, prefs, deferredQuery, expandedMains))
+    return m
+  }, [source, state, index, prefs, deferredQuery, expandedMains])
   const catItems = useMemo(() => {
     if (!sheet) return []
     const c = prefs.cat[sheet.name] ?? '*'
@@ -312,7 +318,7 @@ export default function App() {
   const onSort = (key: string) =>
     setPrefs((p) => ({ sort: p.sort?.key === key ? (p.sort.dir > 0 ? { key, dir: -1 } : null) : { key, dir: 1 } }))
 
-  const counts = sheetCounts(sheet, state)
+  const sheetCount = counts.get(sheet.name) ?? { total: 0, byCat: new Map<string, number>() }
   const curCat = prefs.cat[sheet.name] ?? '*'
 
   return (
@@ -338,7 +344,7 @@ export default function App() {
               {source.sheets.map((s) => (
                 <TabsTrigger key={s.name} value={s.name} className="flex-none px-2.5">
                   {s.name}
-                  <span className="text-xs font-normal text-muted-foreground tabular-nums">{sheetCounts(s, state).active}</span>
+                  <span className="text-xs font-normal text-muted-foreground tabular-nums">{counts.get(s.name)?.total ?? 0}</span>
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -374,12 +380,12 @@ export default function App() {
           />
         ) : (<>
         {/* categories */}
-        <Tabs value={curCat} onValueChange={(v) => setCat(String(v))}>
-          <TabsList className="w-full flex-wrap justify-start gap-0.5 group-data-horizontal/tabs:h-auto">
-            <CatTrigger value="*" label="All" n={counts.active} />
-            {sheet.categories.map((c) => <CatTrigger key={c} value={c} label={c} n={counts.byCat.get(c) ?? 0} />)}
-          </TabsList>
-        </Tabs>
+        <div role="radiogroup" aria-label="Category" className="flex flex-wrap gap-1">
+          <CatBadge label="All" n={sheetCount.total} active={curCat === '*'} onClick={() => setCat('*')} />
+          {sheet.categories.map((c) => (
+            <CatBadge key={c} label={c} n={sheetCount.byCat.get(c) ?? 0} active={curCat === c} onClick={() => setCat(c)} />
+          ))}
+        </div>
 
         {/* toolbar */}
         <div className="grid gap-2">
@@ -579,12 +585,25 @@ export default function App() {
   )
 }
 
-function CatTrigger({ value, label, n }: { value: string; label: string; n: number }) {
+/** Category filter chip; the count is what the category shows with the current filters. */
+function CatBadge({ label, n, active, onClick }: { label: string; n: number; active: boolean; onClick: () => void }) {
   return (
-    <TabsTrigger value={value} className="h-7 flex-none px-2 text-xs">
+    <button
+      type="button"
+      role="radio"
+      aria-checked={active}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
+        active
+          ? 'border-primary bg-primary text-primary-foreground'
+          : 'border-border bg-transparent text-foreground hover:bg-muted',
+        !active && !n && 'opacity-45',
+      )}
+    >
       {label}
-      <span className="font-normal text-muted-foreground tabular-nums">{n}</span>
-    </TabsTrigger>
+      <span className={cn('tabular-nums', active ? 'text-primary-foreground/70' : 'text-muted-foreground')}>{n}</span>
+    </button>
   )
 }
 

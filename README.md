@@ -63,7 +63,9 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
 ## Use
 
 - Tabs = sheets (WEAPONS, MODS, CYBERWARE, CLOTHES, CRAFTING, VEHICLES, MISC, PROGRESS).
-  Sub-tabs = the TYPE / SLOT / CATEGORY column of the sheet.
+  Category badges under them = the TYPE / SLOT / CATEGORY column of the sheet.
+  The counters on sheet tabs and category badges show how many items the table would show there
+  with the current search, filters and toggles (hidden and duplicate items count only when shown).
 - Click a row to select it, Shift+click to select a range, header checkbox = all visible.
 - Bulk bar: × (clear selection), Hide / Restore, Group… / Leave group, Duplicates… / Not a duplicate,
   and **Edit…**: Store…, Custom tags… or any field of the sheet.

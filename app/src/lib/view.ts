@@ -70,21 +70,55 @@ export interface ViewResult {
   stats: { active: number; hidden: number; dups: number; groups: number; matched: number }
 }
 
+/**
+ * The two tests every item of the table goes through:
+ * passes = search, sheet filters, iconic and "in a store" toggles; shown = hidden / duplicate display.
+ * buildView and the tab counters use the same tests, so a counter equals what the tab shows.
+ */
+export function viewPredicates(
+  sh: Sheet, st: CurationState, idx: Index, prefs: UiPrefs, query: string, expandedMains: Set<string>,
+) {
+  const filters = prefs.filters[sh.name] ?? EMPTY_FILTERS
+  const match = makeMatcher(sh, filters, parseQuery(query, sh), st, idx)
+  const iconic = prefs.iconic ?? 'all'
+  const hideStored = hideStoredActive(prefs, filters)
+  const passes = (it: Item) => {
+    if (iconic !== 'all' && !!tierOf(it)?.iconic !== (iconic === 'only')) return false
+    if (hideStored && st.storeOf?.[it.id]) return false
+    return match(it)
+  }
+  const shown = (it: Item) => {
+    if (st.hidden[it.id] && !prefs.showHidden) return false
+    const main = st.duplicates[it.id]
+    if (main && !prefs.showDups && !expandedMains.has(main)) return false
+    return true
+  }
+  return { passes, shown }
+}
+
+/** Items the table would show for the sheet, in total and per category (tab counters). */
+export function viewCounts(
+  sh: Sheet, st: CurationState, idx: Index, prefs: UiPrefs, query: string, expandedMains: Set<string>,
+) {
+  const { passes, shown } = viewPredicates(sh, st, idx, prefs, query, expandedMains)
+  let total = 0
+  const byCat = new Map<string, number>()
+  for (const it of sh.items) {
+    if (!shown(it) || !passes(it)) continue
+    total++
+    byCat.set(it.category, (byCat.get(it.category) ?? 0) + 1)
+  }
+  return { total, byCat }
+}
+
 /** Filter, sort and nest the items of one sheet into display rows. */
 export function buildView(
   sh: Sheet, st: CurationState, idx: Index, prefs: UiPrefs, query: string, expandedMains: Set<string>,
 ): ViewResult {
   const cur = prefs.cat[sh.name] ?? '*'
-  const filters = prefs.filters[sh.name] ?? EMPTY_FILTERS
-  const match = makeMatcher(sh, filters, parseQuery(query, sh), st, idx)
+  const { passes } = viewPredicates(sh, st, idx, prefs, query, expandedMains)
   const inCat = sh.items.filter((it) => cur === '*' || it.category === cur)
-  const iconic = prefs.iconic ?? 'all'
-  const hideStored = hideStoredActive(prefs, filters)
-  let items = inCat.filter((it) => {
-    if (iconic !== 'all' && !!tierOf(it)?.iconic !== (iconic === 'only')) return false
-    if (hideStored && st.storeOf?.[it.id]) return false
-    return match(it)
-  })
+  let items = inCat.filter(passes)
   if (prefs.sort) {
     const { key, dir } = prefs.sort
     const vals = new Map(items.map((it) => [it.id, cellValue(it, key, sh, st, idx)]))
@@ -96,12 +130,7 @@ export function buildView(
     })
   }
 
-  const shown = (it: Item) => {
-    if (st.hidden[it.id] && !prefs.showHidden) return false
-    const main = st.duplicates[it.id]
-    if (main && !prefs.showDups && !expandedMains.has(main)) return false
-    return true
-  }
+  const { shown } = viewPredicates(sh, st, idx, prefs, query, expandedMains)
 
   const rows: DisplayRow[] = []
   const order: string[] = []
@@ -158,16 +187,6 @@ export function buildView(
   return { rows, order, stats: { active, hidden, dups, groups, matched: items.length } }
 }
 
-export function sheetCounts(sh: Sheet, st: CurationState) {
-  let active = 0
-  const byCat = new Map<string, number>()
-  for (const it of sh.items) {
-    if (st.hidden[it.id] || st.duplicates[it.id]) continue
-    active++
-    byCat.set(it.category, (byCat.get(it.category) ?? 0) + 1)
-  }
-  return { active, byCat }
-}
 
 /**
  * "Hide items in a store" does not apply while the Store filter asks for items in a store
