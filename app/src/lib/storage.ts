@@ -28,13 +28,15 @@ export function countChanges(st: CurationState) {
     edits: Object.keys(st.edits ?? {}).length,
     stores: Object.keys(st.stores ?? {}).length,
     assigned: Object.keys(st.storeOf ?? {}).length,
+    tags: Object.keys(st.tags ?? {}).length,
+    tagged: Object.keys(st.tagsOf ?? {}).length,
   }
 }
 
 /* ---------- transfer between instances ---------- */
 
 function referencedIds(st: CurationState) {
-  const ids = new Set<string>([...Object.keys(st.hidden), ...Object.keys(st.edits ?? {}), ...Object.keys(st.storeOf ?? {})])
+  const ids = new Set<string>([...Object.keys(st.hidden), ...Object.keys(st.edits ?? {}), ...Object.keys(st.storeOf ?? {}), ...Object.keys(st.tagsOf ?? {})])
   for (const [d, m] of Object.entries(st.duplicates)) { ids.add(d); ids.add(m) }
   for (const g of Object.values(st.groups)) g.members.forEach((m) => ids.add(m))
   return ids
@@ -50,7 +52,7 @@ export function buildTransfer(st: CurationState, src: Source, byTweak: (id: stri
     source: { file: src.meta.file, sha256: src.meta.sha256 },
     state: {
       version: 1, hidden: st.hidden, groups: st.groups, duplicates: st.duplicates, edits: st.edits ?? {},
-      stores: st.stores ?? {}, storeOf: st.storeOf ?? {},
+      stores: st.stores ?? {}, storeOf: st.storeOf ?? {}, tags: st.tags ?? {}, tagsOf: st.tagsOf ?? {},
     },
     refs,
   }
@@ -103,6 +105,12 @@ export function planImport(raw: unknown, src: Source): ImportPlan {
   const st: CurationState = {
     version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {},
     stores: structuredClone(file.state.stores ?? {}), storeOf: {},
+    tags: structuredClone(file.state.tags ?? {}), tagsOf: {},
+  }
+  for (const [id, tids] of Object.entries(file.state.tagsOf ?? {})) {
+    const r = resolve(id)
+    const ok = (tids ?? []).filter((t) => st.tags[t])
+    if (r && ok.length) st.tagsOf[r] = [...new Set([...(st.tagsOf[r] ?? []), ...ok])]
   }
   for (const id of Object.keys(file.state.hidden ?? {})) {
     const r = resolve(id)
@@ -129,7 +137,9 @@ export function planImport(raw: unknown, src: Source): ImportPlan {
 
 /** Merge b into a. On conflict b wins; groups sharing members are joined. */
 export function mergeStates(a: CurationState, b: CurationState): CurationState {
-  const out: CurationState = structuredClone({ ...a, edits: a.edits ?? {}, stores: a.stores ?? {}, storeOf: a.storeOf ?? {} })
+  const out: CurationState = structuredClone({ ...a, edits: a.edits ?? {}, stores: a.stores ?? {}, storeOf: a.storeOf ?? {}, tags: a.tags ?? {}, tagsOf: a.tagsOf ?? {} })
+  Object.assign(out.tags, structuredClone(b.tags ?? {}))
+  for (const [id, tids] of Object.entries(b.tagsOf ?? {})) out.tagsOf[id] = [...new Set([...(out.tagsOf[id] ?? []), ...tids])]
   Object.assign(out.stores, structuredClone(b.stores ?? {}))
   Object.assign(out.storeOf, b.storeOf ?? {})
   for (const [id, cols] of Object.entries(b.edits ?? {})) out.edits[id] = { ...out.edits[id], ...cols }

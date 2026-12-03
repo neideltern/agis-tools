@@ -9,6 +9,7 @@ import { editableColumns, nameOf, type Index } from '@/lib/curation'
 import { tierOf } from '@/lib/filters'
 import { cellValue, MIN_WIDTH, type Column, type DisplayRow } from '@/lib/view'
 import { StoreSelect, type storeOptions } from '@/components/Stores'
+import { TagCell, type TagActions } from '@/components/Tags'
 import { TierBadge, TierDot } from '@/components/Tier'
 import type { CurationState, Item, Sheet, SortState } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -39,6 +40,7 @@ interface Props {
   onResize: (key: string, width: number) => void
   stores: StoreOpts
   onStore: (id: string, storeId: string | null) => void
+  tagActions: (ids: string[]) => TagActions
 }
 
 type Editing = { id: string; column: string } | null
@@ -180,6 +182,7 @@ export function ItemTable(p: Props) {
                 onToggleMain={p.onToggleMain}
                 stores={p.stores}
                 onStore={p.onStore}
+                tagActions={p.tagActions}
                 editable={editable}
                 editingColumn={editing?.id === row.item.id ? editing.column : null}
                 onStartEdit={(column) => setEditing({ id: row.item.id, column })}
@@ -213,6 +216,7 @@ interface RowProps {
   onToggleMain: (id: string) => void
   stores: StoreOpts
   onStore: (id: string, storeId: string | null) => void
+  tagActions: (ids: string[]) => TagActions
   editable: Set<string>
   editingColumn: string | null
   onStartEdit: (column: string) => void
@@ -254,6 +258,13 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
       </td>
       {r.columns.map((c) => {
         if (c.kind === 'status') return <td key={c.key} className="border-b px-2" data-no-row><Status {...r} /></td>
+        if (c.kind === 'tags') {
+          return (
+            <td key={c.key} className="border-b px-1" data-no-row>
+              <TagCell tags={st.tags ?? {}} value={st.tagsOf?.[it.id] ?? []} actions={r.tagActions([it.id])} dimmed={dimmed} />
+            </td>
+          )
+        }
         if (c.kind === 'store') {
           return (
             <td key={c.key} className={cn('border-b px-1', dimmed && 'opacity-50')} data-no-row>

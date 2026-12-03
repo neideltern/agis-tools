@@ -42,6 +42,14 @@ export interface Store {
   createdAt: string
 }
 
+export type TagColor = 'gray' | 'brown' | 'orange' | 'yellow' | 'green' | 'blue' | 'purple' | 'pink' | 'red'
+
+/** A custom tag (not the TAG column of the source table). */
+export interface TagDef {
+  name: string
+  color: TagColor
+}
+
 export interface CurationState {
   version: 1
   hidden: Record<string, 1>
@@ -50,11 +58,13 @@ export interface CurationState {
   edits: Record<string, Record<string, string>> // itemId -> column -> new value (TweakDB ID is never edited)
   stores: Record<string, Store>
   storeOf: Record<string, string> // itemId -> storeId (one store per item)
+  tags: Record<string, TagDef> // tagId -> tag
+  tagsOf: Record<string, string[]> // itemId -> tagIds (many per item)
   updatedAt?: string
 }
 
 export const EMPTY_STATE: CurationState = {
-  version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {}, stores: {}, storeOf: {},
+  version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {}, stores: {}, storeOf: {}, tags: {}, tagsOf: {},
 }
 
 /** File written by "Export changes" and read by "Import changes". */
@@ -85,9 +95,10 @@ export interface Filters {
   dup: 'any' | 'main' | 'duplicate' | 'unmarked'
   edited: 'any' | 'edited' | 'unedited'
   store: string // 'any' | 'none' | 'assigned' | storeId
+  tags: string[] // custom tag ids; the item must have one of them ('__none': no tags)
 }
 
-export const EMPTY_FILTERS: Filters = { facets: {}, rules: [], group: 'any', dup: 'any', edited: 'any', store: 'any' }
+export const EMPTY_FILTERS: Filters = { facets: {}, rules: [], group: 'any', dup: 'any', edited: 'any', store: 'any', tags: [] }
 
 export interface UiPrefs {
   sheet: string | null

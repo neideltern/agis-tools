@@ -1,8 +1,9 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { LayoutList, Search, Store as StoreIcon, Undo2 } from 'lucide-react'
+import { LayoutList, Search, Store as StoreIcon, Tags, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { BulkBar } from '@/components/BulkBar'
 import { ColumnsMenu } from '@/components/ColumnsMenu'
+import { BulkTags, pickColor, type TagActions } from '@/components/Tags'
 import { StoreAssignDialog, StoreDialog, storeOptions, StoresPage, type StoreDraft } from '@/components/Stores'
 import { DataMenu } from '@/components/DataMenu'
 import { BulkEditDialog, DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
@@ -16,7 +17,7 @@ import { Toaster } from '@/components/ui/sonner'
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import {
-  commonName, editableColumns, nameOf, newGroupId, newStoreId, storeCategories, useCuration, type SaveStatus,
+  commonName, editableColumns, nameOf, newGroupId, newStoreId, newTagId, storeCategories, useCuration, type SaveStatus,
 } from '@/lib/curation'
 import { usePrefs } from '@/lib/prefs'
 import { EMPTY_FILTERS, type Filters, type Item, type Sheet, type UiPrefs } from '@/lib/types'
@@ -211,6 +212,29 @@ export default function App() {
     notify(`Store "${draft.name}" created${assign.length ? ` with ${plural(assign.length, 'item')}` : ''}`)
   }
 
+  /** Tag actions for a set of items (one row, or the selection). */
+  const tagActions = (targets: string[]): TagActions => ({
+    onToggle: (tid, on) => mutate((d) => {
+      for (const id of targets) {
+        const cur = d.tagsOf[id] ?? []
+        d.tagsOf[id] = on ? [...cur, tid] : cur.filter((x) => x !== tid)
+      }
+    }),
+    onCreate: (name) => {
+      const tid = newTagId()
+      mutate((d) => {
+        d.tags[tid] = { name, color: pickColor(d.tags) }
+        for (const id of targets) d.tagsOf[id] = [...(d.tagsOf[id] ?? []), tid]
+      })
+    },
+    onUpdateTag: (tid, patch) => mutate((d) => { if (d.tags[tid]) Object.assign(d.tags[tid], patch) }),
+    onDeleteTag: (tid) => {
+      const name = state.tags?.[tid]?.name
+      mutate((d) => { delete d.tags[tid] })
+      notify(`Tag "${name}" deleted`)
+    },
+  })
+
   const showStoreItems = (sid: string, sheetName: string) => {
     const name = sheetName || sheet.name
     setPrefs((p) => ({
@@ -330,7 +354,8 @@ export default function App() {
                 className="pl-8"
               />
             </div>
-            <FiltersPanel sheet={sheet} items={catItems} filters={filters} onChange={setFilters} stores={state.stores ?? {}} />
+            <FiltersPanel sheet={sheet} items={catItems} filters={filters} onChange={setFilters} stores={state.stores ?? {}}
+              tags={state.tags ?? {}} tagsOf={state.tagsOf ?? {}} />
             <ColumnsMenu sheet={sheet} prefs={prefs} setPrefs={setPrefs} />
             <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showHidden" label="Show hidden" />
             <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showDups" label="Show duplicates" />
@@ -346,7 +371,7 @@ export default function App() {
               {view.order.length} shown · {view.stats.active} active · {view.stats.hidden} hidden · {view.stats.dups} duplicates · {plural(view.stats.groups, 'group')}
             </span>
           </div>
-          <FilterChips sheet={sheet} filters={filters} onChange={setFilters} stores={state.stores ?? {}} />
+          <FilterChips sheet={sheet} filters={filters} onChange={setFilters} stores={state.stores ?? {}} tags={state.tags ?? {}} />
         </div>
 
         <ItemTable
@@ -376,6 +401,7 @@ export default function App() {
           onResize={(key, w) => setPrefs((p) => ({ widths: { ...p.widths, [sheet.name]: { ...p.widths?.[sheet.name], [key]: w } } }))}
           stores={stores}
           onStore={(id, sid) => assignStore([id], sid)}
+          tagActions={tagActions}
         />
         </>)}
         <div className="h-4 shrink-0" />
@@ -397,6 +423,15 @@ export default function App() {
         onUndup={undupSelected}
         onEdit={() => setDialog({ kind: 'edit', ids })}
         onStore={() => setDialog({ kind: 'store', ids })}
+        tagsButton={(() => {
+          const own = ids.map((id) => state.tagsOf?.[id] ?? [])
+          const any = [...new Set(own.flat())]
+          const all = any.filter((t) => own.every((o) => o.includes(t)))
+          return (
+            <BulkTags trigger={<Button variant="ghost" size="sm"><Tags />Tags…</Button>}
+              tags={state.tags ?? {}} value={all} partial={any.filter((t) => !all.includes(t))} actions={tagActions(ids)} />
+          )
+        })()}
         onClear={clearSel}
       />
 

@@ -5,11 +5,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { TagChip } from '@/components/Tags'
 import { TierBadge } from '@/components/Tier'
 import {
   activeFilterCount, facetColumns, filterColumns, RULE_OPS, tierOf, type FilterColumn,
 } from '@/lib/filters'
-import { EMPTY_FILTERS, type Filters, type Item, type Rule, type RuleOp, type Sheet, type Store } from '@/lib/types'
+import { EMPTY_FILTERS, type Filters, type Item, type Rule, type RuleOp, type Sheet, type Store, type TagDef } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
 interface Props {
@@ -18,6 +19,8 @@ interface Props {
   filters: Filters
   onChange: (f: Filters) => void
   stores: Record<string, Store>
+  tags: Record<string, TagDef>
+  tagsOf: Record<string, string[]>
 }
 
 const storeOpts = (stores: Record<string, Store>) => [
@@ -60,7 +63,23 @@ function SimpleSelect({ value, items, onChange, className }: {
   )
 }
 
-export function FiltersPanel({ sheet, items, filters, onChange, stores }: Props) {
+export function FiltersPanel({ sheet, items, filters, onChange, stores, tags, tagsOf }: Props) {
+  const tagCounts = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const it of items) {
+      const own = tagsOf[it.id] ?? []
+      if (!own.length) m.set('__none', (m.get('__none') ?? 0) + 1)
+      for (const t of own) m.set(t, (m.get(t) ?? 0) + 1)
+    }
+    return m
+  }, [items, tagsOf])
+  const selTags = new Set(filters.tags ?? [])
+  const toggleTag = (t: string) => {
+    const next = new Set(selTags)
+    if (next.has(t)) next.delete(t)
+    else next.add(t)
+    onChange({ ...filters, tags: [...next] })
+  }
   const facets = useMemo(() => facetColumns(sheet), [sheet])
   const cols = useMemo(() => filterColumns(sheet), [sheet])
   const counts = useMemo(() => {
@@ -117,6 +136,29 @@ export function FiltersPanel({ sheet, items, filters, onChange, stores }: Props)
                 items={storeOpts(stores)} className="w-48"
                 onChange={(v) => onChange({ ...filters, store: v })} />
             </label>
+          </section>
+
+          <section className="grid gap-1.5">
+            <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+              Custom tags (any of)
+              {selTags.size > 0 && (
+                <button className="text-foreground underline-offset-2 hover:underline" onClick={() => onChange({ ...filters, tags: [] })}>clear</button>
+              )}
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {[...Object.entries(tags).sort(([, a], [, b]) => a.name.localeCompare(b.name, 'en')), ['__none', null] as const].map(([id, t]) => {
+                const on = selTags.has(id)
+                const count = tagCounts.get(id) ?? 0
+                return (
+                  <button key={id} onClick={() => toggleTag(id)}
+                    className={cn('inline-flex h-7 items-center gap-1.5 rounded-md border px-2 text-xs transition-colors',
+                      on ? 'border-primary bg-primary/10 text-foreground' : 'hover:bg-muted', !count && !on && 'opacity-40')}>
+                    {t ? <TagChip tag={t} /> : <span>(no tags)</span>}
+                    <span className="text-muted-foreground tabular-nums">{count}</span>
+                  </button>
+                )
+              })}
+            </div>
           </section>
 
           {facets.map((f) => {
@@ -205,8 +247,8 @@ function RuleRow({ rule, cols, onChange, onRemove }: {
 }
 
 /** Removable chips for the active filters, shown under the toolbar. */
-export function FilterChips({ sheet, filters, onChange, stores }: {
-  sheet: Sheet; filters: Filters; onChange: (f: Filters) => void; stores: Record<string, Store>
+export function FilterChips({ sheet, filters, onChange, stores, tags }: {
+  sheet: Sheet; filters: Filters; onChange: (f: Filters) => void; stores: Record<string, Store>; tags: Record<string, TagDef>
 }) {
   const label = (key: string) => filterColumns(sheet).find((c) => c.key === key)?.label ?? key
   const chips: { key: string; text: string; clear: () => void }[] = []
@@ -241,6 +283,10 @@ export function FilterChips({ sheet, filters, onChange, stores }: {
   if (store && store.value !== 'any') chips.push({
     key: 's', text: `Store: ${store.label}`,
     clear: () => onChange({ ...filters, store: 'any' }),
+  })
+  if ((filters.tags ?? []).length) chips.push({
+    key: 't', text: `Tags: ${filters.tags.map((t) => (t === '__none' ? '(no tags)' : tags[t]?.name ?? '?')).join(' or ')}`,
+    clear: () => onChange({ ...filters, tags: [] }),
   })
   if (!chips.length) return null
   return (

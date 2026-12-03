@@ -29,6 +29,8 @@ def build_modified(st):
     hidden, groups, dups = st.get("hidden", {}), st.get("groups", {}), st.get("duplicates", {})
     edits = st.get("edits", {}) or {}
     stores = st.get("stores", {}) or {}
+    tag_defs = st.get("tags", {}) or {}
+    tags_of = {i: [tag_defs[t]["name"] for t in ts if t in tag_defs] for i, ts in (st.get("tagsOf", {}) or {}).items()}
     store_of = {i: sid for i, sid in (st.get("storeOf", {}) or {}).items() if sid in stores}
     # manual edits replace cell values; TweakDB ID and COMMAND are never edited
     for sh in src["sheets"]:
@@ -63,6 +65,7 @@ def build_modified(st):
                 "duplicateOfName": item_name(msh, mit) if mit else "",
                 "duplicateOfTweakId": mit["tweakId"] if mit else "",
                 "storeId": store_of.get(it["id"], ""),
+                "customTags": tags_of.get(it["id"], []),
                 "storeName": stores[store_of[it["id"]]]["name"] if it["id"] in store_of else "",
             })
         sheets.append({**sh, "items": rows})
@@ -83,13 +86,13 @@ def export_xlsx(st):
     for sh in sheets:
         ws = wb.create_sheet(sh["name"])
         cols = [c for c in sh["columns"] if c != "COMMAND"]
-        head = ["SOURCE ID", "#", "STATUS", "STORE", "GROUP", "DUPLICATE OF", "DUPLICATE OF NAME",
+        head = ["SOURCE ID", "#", "STATUS", "STORE", "CUSTOM TAGS", "GROUP", "DUPLICATE OF", "DUPLICATE OF NAME",
                 "TWEAKDB ID", "CATEGORY", "EDITED FIELDS"]
         ws.append(head + cols + ["COMMAND"])
         for c in ws[1]:
             c.font = bold
         for it in sh["items"]:
-            ws.append([it["id"], it["num"], it["status"], it["storeName"], it["groupName"],
+            ws.append([it["id"], it["num"], it["status"], it["storeName"], ", ".join(it["customTags"]), it["groupName"],
                        it["duplicateOfTweakId"] or it["duplicateOf"], it["duplicateOfName"],
                        it["tweakId"] or " ".join(it["ids"]), it["category"], ", ".join(it["edited"])]
                       + [it["cells"].get(c, "") for c in cols] + [it["cells"].get("COMMAND", "")])
@@ -161,12 +164,13 @@ def store_list(st, sheets):
 def export_json(st):
     src, sheets = build_modified(st)
     keys = ("id", "num", "tweakId", "ids", "category", "name", "status",
-            "groupId", "groupName", "duplicateOf", "storeId", "storeName", "cells", "edited", "original")
+            "groupId", "groupName", "duplicateOf", "storeId", "storeName", "customTags", "cells", "edited", "original")
     out = {
         "meta": {**src["meta"], "exportedAt": datetime.datetime.now().isoformat(timespec="seconds")},
         "sheets": [{"name": sh["name"], "items": [{k: it[k] for k in keys} for it in sh["items"]]} for sh in sheets],
         "groups": st.get("groups", {}),
         "stores": [{"id": sid, **info} for sid, info in store_list(st, sheets)],
+        "customTags": st.get("tags", {}) or {},
     }
     return json.dumps(out, ensure_ascii=False, indent=1).encode()
 
@@ -209,7 +213,7 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_error(404)
         try:
             st = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-            for k in ("hidden", "groups", "duplicates", "edits", "stores", "storeOf"):
+            for k in ("hidden", "groups", "duplicates", "edits", "stores", "storeOf", "tags", "tagsOf"):
                 if not isinstance(st.get(k, {}), dict):
                     raise ValueError(f"bad {k}")
         except ValueError as e:

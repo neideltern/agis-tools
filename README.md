@@ -7,7 +7,7 @@ into a clean set for the A.G.I.S. stores.
 
 - **Source table**: `data/source.json`, built from `data/raw/*.xlsx` by `scripts/extract.py`.
   Read-only: the tool never changes it.
-- **Changes**: hidden items, groups, duplicate marks, field edits and stores. They are saved in the
+- **Changes**: hidden items, groups, duplicate marks, field edits, stores and custom tags. They are saved in the
   browser (`localStorage`, key `agis-curation:v1`) after every action.
   - `hidden`: `{ itemId: 1 }`
   - `groups`: `{ groupId: { name, sheet, members: [itemId] } }`, for example tiers or skins of one item
@@ -15,13 +15,15 @@ into a clean set for the A.G.I.S. stores.
   - `edits`: `{ itemId: { column: newValue } }`, values changed by hand
   - `stores`: `{ storeId: { name, description, network: "publicnet" | "blackwall", createdAt } }`
   - `storeOf`: `{ itemId: storeId }`, one store per item
+  - `tags`: `{ tagId: { name, color } }`, custom tags (not the TAG column of the source)
+  - `tagsOf`: `{ itemId: [tagId] }`, many tags per item
 
   The item id is `SHEET:excelRow` (for example `WEAPONS:6`).
 - **Modified table**: source + changes. Data → Download .xlsx / .json. The xlsx has
-  STATUS, STORE, GROUP, DUPLICATE OF, TWEAKDB ID and EDITED FIELDS columns, all source columns,
+  STATUS, STORE, CUSTOM TAGS, GROUP, DUPLICATE OF, TWEAKDB ID and EDITED FIELDS columns, all source columns,
   a GROUPS sheet and a STORES sheet (name, network, category, description, item TweakDB IDs). Cells edited by hand have an amber fill and a comment with the source value.
-  The .json has `edited` (column names), `original` (source values), `storeId` and `storeName`
-  for each item, and a `stores` list.
+  The .json has `edited` (column names), `original` (source values), `storeId`, `storeName` and
+  `customTags` for each item, a `stores` list and the `customTags` definitions.
 
 ### Move changes to another instance
 
@@ -88,6 +90,11 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
 - **Store column**: a dropdown in each row puts the item in one store or takes it out.
   Bulk bar → **Store…** does the same for all selected items, or creates a new store with them.
   Filters → Store shows items of one store, of any store or with no store.
+- **CUSTOM TAGS column**: a multi-select like in Notion. Click the cell, type to search,
+  Enter to add the tag or create a new one, Backspace removes the last tag, ↑/↓ move.
+  The ⋯ button on a tag renames it, changes its colour or deletes it (from all items).
+  Bulk bar → **Tags…** adds or removes tags on all selected items (a dash = some of them have it).
+  Filters → Custom tags shows items with any of the chosen tags, or with no tags.
 - **Columns** menu: show or hide columns (per sheet; COMMAND is hidden by default), reset widths.
   Drag the right edge of a column header to resize it. Widths are kept per sheet.
 - Keys: `/` search, `Esc` clear selection, `⌘Z` undo.

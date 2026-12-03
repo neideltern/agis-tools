@@ -116,6 +116,13 @@ export function useCuration() {
       draft.storeOf ??= {}
       fn(draft)
       for (const [id, sid] of Object.entries(draft.storeOf)) if (!draft.stores[sid] || !original.has(id)) delete draft.storeOf[id]
+      draft.tags ??= {}
+      draft.tagsOf ??= {}
+      for (const [id, tids] of Object.entries(draft.tagsOf)) {
+        const ok = [...new Set(tids)].filter((t) => draft.tags[t])
+        if (!ok.length || !original.has(id)) delete draft.tagsOf[id]
+        else draft.tagsOf[id] = ok
+      }
       for (const [gid, g] of Object.entries(draft.groups)) {
         g.members = [...new Set(g.members)].filter((m) => original.has(m))
         if (g.members.length < 2) delete draft.groups[gid]
@@ -203,4 +210,8 @@ export function storeCategoryLabel(cats: StoreCategory[]) {
   if (sheets.length > 1) return `Mixed: ${sheets.join(', ')}`
   if (cats.length === 1) return `${cats[0].sheet} / ${cats[0].category}`
   return sheets[0]
+}
+
+export function newTagId() {
+  return 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
 }

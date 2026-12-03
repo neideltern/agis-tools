@@ -158,6 +158,11 @@ export function makeMatcher(sh: Sheet, f: Filters, terms: Term[], st: CurationSt
       const sid = st.storeOf?.[it.id]
       if (store === 'none' ? sid : store === 'assigned' ? !sid : sid !== store) return false
     }
+    const tags = f.tags ?? []
+    if (tags.length) {
+      const own = st.tagsOf?.[it.id] ?? []
+      if (!tags.some((t) => (t === '__none' ? !own.length : own.includes(t)))) return false
+    }
     return true
   }
 }
@@ -167,4 +172,5 @@ export function activeFilterCount(f: Filters) {
     + f.rules.filter((r) => r.value || r.op === 'empty' || r.op === 'not_empty').length
     + (f.group !== 'any' ? 1 : 0) + (f.dup !== 'any' ? 1 : 0) + ((f.edited ?? 'any') !== 'any' ? 1 : 0)
     + ((f.store ?? 'any') !== 'any' ? 1 : 0)
+    + ((f.tags ?? []).length ? 1 : 0)
 }
