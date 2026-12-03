@@ -513,6 +513,13 @@ export default function App() {
         onOpenChange={(o) => { if (!o) setDialog((d) => (d?.kind === 'store' ? null : d)) }}
         count={dialog?.kind === 'store' ? dialog.ids.length : 0}
         stores={stores}
+        current={(() => {
+          if (dialog?.kind !== 'store') return null
+          const set = new Set(dialog.ids.map((id) => state.storeOf?.[id] ?? ''))
+          return set.size === 1 ? [...set][0] || null : null
+        })()}
+        state={state}
+        index={index}
         onSubmit={(sid) => { if (dialog?.kind === 'store') assignStore(dialog.ids, sid) }}
         onCreate={() => { if (dialog?.kind === 'store') setDialog({ kind: 'newStore', ids: dialog.ids }) }}
       />
