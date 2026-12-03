@@ -61,6 +61,10 @@ export interface CurationState {
   tags: Record<string, TagDef> // tagId -> tag
   tagsOf: Record<string, string[]> // itemId -> tagIds (many per item)
   updatedAt?: string
+  // The source version the ids belong to, and the stable key of every referenced item
+  // (see lib/sourceUpdate.ts). When another version is loaded the ids are re-mapped by key.
+  source?: { file: string; sha256: string }
+  keys?: Record<string, string>
 }
 
 export const EMPTY_STATE: CurationState = {
@@ -74,7 +78,8 @@ export interface TransferFile {
   exportedAt: string
   source: { file: string; sha256: string }
   state: CurationState
-  refs: Record<string, string> // itemId -> TweakDB ID, used to re-map ids in another source version
+  refs: Record<string, string> // itemId -> TweakDB ID (older files only have this)
+  keys?: Record<string, string> // itemId -> stable item key, used to re-map ids in another source version
 }
 
 export type SortState = { key: string; dir: 1 | -1 } | null
@@ -96,6 +101,7 @@ export interface Filters {
   edited: 'any' | 'edited' | 'unedited'
   store: string // 'any' | 'none' | 'assigned' | storeId
   tags: string[] // custom tag ids; the item must have one of them ('__none': no tags)
+  update?: 'any' | 'added' | 'updated' // items added or changed by the last source update
 }
 
 export const EMPTY_FILTERS: Filters = { facets: {}, rules: [], group: 'any', dup: 'any', edited: 'any', store: 'any', tags: [] }

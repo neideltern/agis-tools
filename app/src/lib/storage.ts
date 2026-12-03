@@ -1,3 +1,4 @@
+import { itemKeys, matchKeys, referencedIds, remapState } from './sourceUpdate'
 import { EMPTY_STATE, type CurationState, type Source, type TransferFile } from './types'
 
 const STATE_KEY = 'agis-curation:v1'
@@ -35,16 +36,10 @@ export function countChanges(st: CurationState) {
 
 /* ---------- transfer between instances ---------- */
 
-function referencedIds(st: CurationState) {
-  const ids = new Set<string>([...Object.keys(st.hidden), ...Object.keys(st.edits ?? {}), ...Object.keys(st.storeOf ?? {}), ...Object.keys(st.tagsOf ?? {})])
-  for (const [d, m] of Object.entries(st.duplicates)) { ids.add(d); ids.add(m) }
-  for (const g of Object.values(st.groups)) g.members.forEach((m) => ids.add(m))
-  return ids
-}
-
 export function buildTransfer(st: CurationState, src: Source, byTweak: (id: string) => string): TransferFile {
-  const refs: Record<string, string> = {}
-  for (const id of referencedIds(st)) refs[id] = byTweak(id)
+  const refs: Record<string, string> = {}, keys: Record<string, string> = {}
+  const all = itemKeys(src)
+  for (const id of referencedIds(st)) { refs[id] = byTweak(id); keys[id] = all.get(id) ?? '' }
   return {
     format: 'agis-curation',
     version: 1,
@@ -55,6 +50,7 @@ export function buildTransfer(st: CurationState, src: Source, byTweak: (id: stri
       stores: st.stores ?? {}, storeOf: st.storeOf ?? {}, tags: st.tags ?? {}, tagsOf: st.tagsOf ?? {},
     },
     refs,
+    keys,
   }
 }
 
@@ -69,70 +65,50 @@ export interface ImportPlan {
 
 /**
  * Re-map item ids of a transfer file to the loaded source.
- * An id stays when the item at that id has the same TweakDB ID.
- * Otherwise the item is looked up by TweakDB ID in the same sheet.
+ * Files with item keys are matched by key (see lib/sourceUpdate.ts).
+ * Older files: an id stays when the item at that id has the same TweakDB ID,
+ * otherwise the item is looked up by TweakDB ID in the same sheet.
  */
 export function planImport(raw: unknown, src: Source): ImportPlan {
   const file = raw as TransferFile
   if (!file || file.format !== 'agis-curation' || file.version !== 1 || !file.state) {
     throw new Error('Not an AGIS curation file')
   }
-  const byId = new Map<string, string>() // id -> tweakId
-  const byTweak = new Map<string, string>() // sheet|tweakId -> id (first match)
-  for (const sh of src.sheets) for (const it of sh.items) {
-    byId.set(it.id, it.tweakId)
-    const k = `${sh.name}|${it.tweakId}`
-    if (it.tweakId && !byTweak.has(k)) byTweak.set(k, it.id)
-  }
   const sameSource = file.source?.sha256 === src.meta.sha256
   let kept = 0, remapped = 0
   const lost: string[] = []
   const map = new Map<string, string | null>()
-  const resolve = (id: string): string | null => {
-    if (map.has(id)) return map.get(id)!
-    const ref = file.refs?.[id] ?? ''
-    let out: string | null = null
-    if (byId.has(id) && (sameSource || byId.get(id) === ref)) { out = id; kept++ }
-    else if (ref) {
-      const hit = byTweak.get(`${id.split(':')[0]}|${ref}`)
-      if (hit) { out = hit; remapped++ }
-    }
+  const count = (id: string, out: string | null) => {
     if (!out) lost.push(id)
+    else if (out === id) kept++
+    else remapped++
     map.set(id, out)
     return out
   }
 
-  const st: CurationState = {
-    version: 1, hidden: {}, groups: {}, duplicates: {}, edits: {},
-    stores: structuredClone(file.state.stores ?? {}), storeOf: {},
-    tags: structuredClone(file.state.tags ?? {}), tagsOf: {},
+  let resolve: (id: string) => string | null
+  if (file.keys && Object.keys(file.keys).length) {
+    const match = matchKeys(Object.values(file.keys), itemKeys(src))
+    resolve = (id) => map.has(id) ? map.get(id)! : count(id, match.get(file.keys![id] ?? '') ?? null)
+  } else {
+    const byId = new Map<string, string>() // id -> tweakId
+    const byTweak = new Map<string, string>() // sheet|tweakId -> id (first match)
+    for (const sh of src.sheets) for (const it of sh.items) {
+      byId.set(it.id, it.tweakId)
+      const k = `${sh.name}|${it.tweakId}`
+      if (it.tweakId && !byTweak.has(k)) byTweak.set(k, it.id)
+    }
+    resolve = (id) => {
+      if (map.has(id)) return map.get(id)!
+      const ref = file.refs?.[id] ?? ''
+      let out: string | null = null
+      if (byId.has(id) && (sameSource || byId.get(id) === ref)) out = id
+      else if (ref) out = byTweak.get(`${id.split(':')[0]}|${ref}`) ?? null
+      return count(id, out)
+    }
   }
-  for (const [id, tids] of Object.entries(file.state.tagsOf ?? {})) {
-    const r = resolve(id)
-    const ok = (tids ?? []).filter((t) => st.tags[t])
-    if (r && ok.length) st.tagsOf[r] = [...new Set([...(st.tagsOf[r] ?? []), ...ok])]
-  }
-  for (const id of Object.keys(file.state.hidden ?? {})) {
-    const r = resolve(id)
-    if (r) st.hidden[r] = 1
-  }
-  for (const [d, m] of Object.entries(file.state.duplicates ?? {})) {
-    const rd = resolve(d), rm = resolve(m)
-    if (rd && rm && rd !== rm) st.duplicates[rd] = rm
-  }
-  for (const [id, cols] of Object.entries(file.state.edits ?? {})) {
-    const r = resolve(id)
-    if (r) st.edits[r] = { ...cols }
-  }
-  for (const [id, sid] of Object.entries(file.state.storeOf ?? {})) {
-    const r = resolve(id)
-    if (r && st.stores[sid]) st.storeOf[r] = sid
-  }
-  for (const [gid, g] of Object.entries(file.state.groups ?? {})) {
-    const members = g.members.map(resolve).filter((x): x is string => !!x)
-    if (members.length >= 2) st.groups[gid] = { ...g, members: [...new Set(members)] }
-  }
-  return { file, sameSource, state: st, kept, remapped, lost }
+  const state = remapState(file.state, resolve)
+  return { file, sameSource, state, kept, remapped, lost }
 }
 
 /** Merge b into a. On conflict b wins; groups sharing members are joined. */

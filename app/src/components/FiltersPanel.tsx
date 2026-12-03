@@ -102,6 +102,7 @@ interface Props {
   tags: Record<string, TagDef>
   tagsOf: Record<string, string[]>
   storeOf: Record<string, string>
+  hasUpdate?: boolean // the last source update applies to the loaded version: show its filter
 }
 
 const GROUP_OPTS = [
@@ -121,14 +122,21 @@ const EDITED_OPTS = [
   { value: 'unedited', label: 'Not edited' },
 ]
 
+const UPDATE_OPTS = [
+  { value: 'any', label: 'Any' },
+  { value: 'added', label: 'Added' },
+  { value: 'updated', label: 'Changed' },
+]
+
 /** Number of filters set in the Advanced popover. */
 export function advancedCount(f: Filters) {
   return f.rules.filter((r) => r.value || r.op === 'empty' || r.op === 'not_empty').length
     + (f.group !== 'any' ? 1 : 0) + (f.dup !== 'any' ? 1 : 0) + ((f.edited ?? 'any') !== 'any' ? 1 : 0)
+    + ((f.update ?? 'any') !== 'any' ? 1 : 0)
 }
 
 /** Faceted filters for short columns, store and custom tags, then Advanced (state + rules) and Reset. */
-export function FilterBar({ sheet, items, filters, onChange, stores, tags, tagsOf, storeOf }: Props) {
+export function FilterBar({ sheet, items, filters, onChange, stores, tags, tagsOf, storeOf, hasUpdate }: Props) {
   // the category column is chosen in the sidebar, so it is not a facet here
   const facets = useMemo(() => facetColumns(sheet).filter((f) => f.key !== sheet.categoryColumn), [sheet])
   const counts = useMemo(() => {
@@ -184,7 +192,7 @@ export function FilterBar({ sheet, items, filters, onChange, stores, tags, tagsO
         onChange={(v) => onChange({ ...filters, store: v[0] ?? 'any' })} />
       <FacetFilter title="Custom tags" options={tagOpts} selected={filters.tags ?? []}
         onChange={(v) => onChange({ ...filters, tags: v })} />
-      <AdvancedFilters sheet={sheet} filters={filters} onChange={onChange} />
+      <AdvancedFilters sheet={sheet} filters={filters} onChange={onChange} hasUpdate={hasUpdate} />
       {dirty && (
         <Button variant="ghost" className="text-muted-foreground" onClick={() => onChange(EMPTY_FILTERS)}>Reset<X /></Button>
       )}
@@ -209,7 +217,7 @@ function SimpleSelect({ value, items, onChange, className }: {
   )
 }
 
-function AdvancedFilters({ sheet, filters, onChange }: { sheet: Sheet; filters: Filters; onChange: (f: Filters) => void }) {
+function AdvancedFilters({ sheet, filters, onChange, hasUpdate }: { sheet: Sheet; filters: Filters; onChange: (f: Filters) => void; hasUpdate?: boolean }) {
   const cols = useMemo(() => filterColumns(sheet), [sheet])
   const n = advancedCount(filters)
   const setRule = (id: string, patch: Partial<Rule>) =>
@@ -226,7 +234,7 @@ function AdvancedFilters({ sheet, filters, onChange }: { sheet: Sheet; filters: 
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[min(560px,calc(100vw-2rem))] gap-0 p-0">
         <div className="grid gap-4 p-3">
-          <div className="grid grid-cols-3 gap-3">
+          <div className={cn('grid gap-3', hasUpdate ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3')}>
             <Field label="Groups">
               <SimpleSelect value={filters.group} items={GROUP_OPTS} className="w-full"
                 onChange={(v) => onChange({ ...filters, group: v as Filters['group'] })} />
@@ -239,6 +247,12 @@ function AdvancedFilters({ sheet, filters, onChange }: { sheet: Sheet; filters: 
               <SimpleSelect value={filters.edited ?? 'any'} items={EDITED_OPTS} className="w-full"
                 onChange={(v) => onChange({ ...filters, edited: v as Filters['edited'] })} />
             </Field>
+            {hasUpdate && (
+              <Field label="Last source update">
+                <SimpleSelect value={filters.update ?? 'any'} items={UPDATE_OPTS} className="w-full"
+                  onChange={(v) => onChange({ ...filters, update: v as Filters['update'] })} />
+              </Field>
+            )}
           </div>
           <div className="grid gap-2">
             <div className="text-xs font-medium text-muted-foreground">Rules · all must match</div>

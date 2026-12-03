@@ -9,6 +9,7 @@ import { DataMenu } from '@/components/DataMenu'
 import { BulkEditDialog, DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
 import { AppSidebar } from '@/components/AppSidebar'
 import { titleCase } from '@/lib/utils'
+import { FirstRun, SourceUpdateDialog } from '@/components/SourceUpdate'
 import { DisplayMenu } from '@/components/DisplayMenu'
 import { FilterBar } from '@/components/FiltersPanel'
 import { ItemTable } from '@/components/ItemTable'
@@ -47,6 +48,7 @@ export default function App() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [expandedMains, setExpandedMains] = useState<Set<string>>(new Set())
   const [dialog, setDialog] = useState<DialogState>(null)
+  const [srcDialog, setSrcDialog] = useState<null | 'update' | 'view'>(null)
   const lastClicked = useRef<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
@@ -129,6 +131,33 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [dialog, undo, clearSel])
 
+  // the changes were made for another source version (git pull brought a new .xlsx): say what happened
+  const { rebind, clearRebind, lastUpdate } = cur
+  useEffect(() => {
+    if (!rebind) return
+    const text = `Source table is now ${rebind.to.file} (was ${rebind.from.file}). Your changes moved with it: `
+      + `${rebind.kept + rebind.moved} items found${rebind.lost.length ? `, ${plural(rebind.lost.length, 'item')} not found (their changes were dropped)` : ''}.`
+    const viewable = lastUpdate?.to.sha256 === rebind.to.sha256
+    const opts = { duration: Infinity, action: viewable ? { label: 'What changed', onClick: () => setSrcDialog('view') } : undefined }
+    if (rebind.lost.length) toast.warning(text, opts)
+    else toast(text, opts)
+    clearRebind()
+  }, [rebind, clearRebind, lastUpdate])
+
+  if (cur.noSource) {
+    return (
+      <>
+        <FirstRun onLoaded={(src) => {
+          cur.loadSource(src)
+          toast.success(`Source table loaded: ${src.meta.file}`, {
+            duration: 15000,
+            action: { label: 'Import changes…', onClick: () => document.getElementById('agis-import-changes')?.click() },
+          })
+        }} />
+        <Toaster position="top-right" offset={{ top: 16, right: 24 }} />
+      </>
+    )
+  }
   if (cur.error) return <div className="p-8 text-destructive">Cannot load data: {cur.error}. Is server.py running?</div>
   if (!source || !index || !sheet || !view) return <div className="p-8 text-muted-foreground">Loading…</div>
 
@@ -315,6 +344,25 @@ export default function App() {
       return next
     })
 
+  /** Show the items added or changed by the last source update (all sheets; opens the one with most). */
+  const showUpdate = (what: 'added' | 'updated') => {
+    const per = new Map<string, number>()
+    for (const [id, k] of index.updateOf) if (k === what) {
+      const sh = index.sheetOf.get(id)?.name
+      if (sh) per.set(sh, (per.get(sh) ?? 0) + 1)
+    }
+    const best = [...per].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sheet.name
+    setPrefs((p) => ({
+      page: 'items',
+      sheet: best,
+      cat: { ...p.cat, [best]: '*' },
+      filters: Object.fromEntries(source.sheets.map((s) => [s.name,
+        s.name === best ? { ...EMPTY_FILTERS, update: what } : { ...(p.filters[s.name] ?? EMPTY_FILTERS), update: what }])),
+    }))
+    setQuery('')
+    clearSel()
+  }
+
   const setSheet = (name: string) => { setPrefs({ sheet: name, sort: null }); clearSel() }
   const setCat = (c: string) => { setPrefs((p) => ({ cat: { ...p.cat, [sheet.name]: c } })); clearSel() }
   const onSort = (key: string) =>
@@ -359,6 +407,8 @@ export default function App() {
                 state={state}
                 tweakIdOf={(id) => index.byId.get(id)?.tweakId ?? ''}
                 onReplace={(st) => { cur.replace(st); clearSel() }}
+                onUpdateSource={() => setSrcDialog('update')}
+                onViewUpdate={index.updateOf.size || lastUpdate?.to.sha256 === source.meta.sha256 ? () => setSrcDialog('view') : null}
               />
             </div>
           </header>
@@ -401,7 +451,7 @@ export default function App() {
                       : <Kbd>/</Kbd>}
                   </InputGroupAddon>
                 </InputGroup>
-                <FilterBar sheet={sheet} items={catItems} filters={filters} onChange={setFilters}
+                <FilterBar sheet={sheet} items={catItems} filters={filters} onChange={setFilters} hasUpdate={index.updateOf.size > 0}
                   stores={state.stores ?? {}} tags={state.tags ?? {}} tagsOf={state.tagsOf ?? {}} storeOf={state.storeOf ?? {}} />
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
@@ -585,6 +635,44 @@ export default function App() {
         categories={dialog?.kind === 'newStore' ? storeCategories(dialog.ids, index) : []}
         onSubmit={(d) => { if (dialog?.kind === 'newStore') createStore(d, dialog.ids) }}
       />
+      {cur.rawSource && (
+        <SourceUpdateDialog
+          open={!!srcDialog}
+          onOpenChange={(o) => { if (!o) setSrcDialog(null) }}
+          current={cur.rawSource}
+          state={state}
+          view={srcDialog === 'view' ? lastUpdate : null}
+          onShow={showUpdate}
+          onApplied={(src, next, report) => {
+            cur.applySource(src, next, report)
+            clearSel()
+            const c = report.counts
+            toast.success(`Source table updated to ${src.meta.file}: ${c.added} added, ${c.removed} removed, ${c.updated} changed, ${c.moved} moved`, {
+              duration: 15000,
+              action: { label: 'What changed', onClick: () => setSrcDialog('view') },
+            })
+          }}
+        />
+      )}
+      {cur.rawSource && (
+        <SourceUpdateDialog
+          open={!!srcDialog}
+          onOpenChange={(o) => { if (!o) setSrcDialog(null) }}
+          current={cur.rawSource}
+          state={state}
+          view={srcDialog === 'view' ? lastUpdate : null}
+          onShow={showUpdate}
+          onApplied={(src, next, report) => {
+            cur.applySource(src, next, report)
+            clearSel()
+            const c = report.counts
+            toast.success(`Source table updated to ${src.meta.file}: ${c.added} added, ${c.removed} removed, ${c.updated} changed, ${c.moved} moved`, {
+              duration: 15000,
+              action: { label: 'What changed', onClick: () => setSrcDialog('view') },
+            })
+          }}
+        />
+      )}
       <Toaster position="top-right" offset={{ top: 64, right: 24 }} />
     </TooltipProvider>
   )

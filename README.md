@@ -5,8 +5,10 @@ into a clean set for the A.G.I.S. stores.
 
 ## Data
 
-- **Source table**: `data/source.json`, built from `data/raw/*.xlsx` by `scripts/extract.py`.
-  Read-only: the tool never changes it.
+- **Source table**: the AIO command list .xlsx in `data/raw`. `data/current.json` (kept in git) names
+  the version in use and its hash. `data/source.json` is read from it by `scripts/extract.py`;
+  `server.py` rebuilds it on start when it is missing or does not match `data/current.json`.
+  The .xlsx files are never changed: a new version is added next to the old ones.
 - **Changes**: hidden items, groups, duplicate marks, field edits, stores and custom tags. They are saved in the
   browser (`localStorage`, key `agis-curation:v1`) after every action.
   - `hidden`: `{ itemId: 1 }`
@@ -18,7 +20,10 @@ into a clean set for the A.G.I.S. stores.
   - `tags`: `{ tagId: { name, color } }`, custom tags (not the TAG column of the source)
   - `tagsOf`: `{ itemId: [tagId] }`, many tags per item
 
-  The item id is `SHEET:excelRow` (for example `WEAPONS:6`).
+  The item id is `SHEET:excelRow` (for example `WEAPONS:6`). The changes also keep the source version
+  they were made for (`source`) and a stable key for every item they point to (`keys`,
+  `SHEET|<TweakDB ID>#<n>`, or `SHEET|n:<name>:<command hash>#<n>` for items without a TweakDB ID;
+  `<n>` tells repeated rows apart). When another version is loaded, the ids are re-mapped by key.
 - **Modified table**: source + changes. Data → Download .xlsx / .json. The xlsx has
   STATUS, STORE, CUSTOM TAGS, GROUP, DUPLICATE OF, TWEAKDB ID and EDITED FIELDS columns, all source columns,
   a GROUPS sheet and a STORES sheet (name, network, category, description, item TweakDB IDs). Cells edited by hand have an amber fill and a comment with the source value.
@@ -32,7 +37,29 @@ into a clean set for the A.G.I.S. stores.
 2. In the other instance: Data → **Import changes…**, then **Replace** or **Merge**.
 
 If the other instance uses a different version of the source table, ids are matched
-again by TweakDB ID. The import dialog lists items it cannot find.
+again by item key (older files: by TweakDB ID). The import dialog lists items it cannot find.
+
+### Update the source table
+
+Data → **Update source table…**, then choose the new .xlsx. Before anything is saved the dialog shows:
+
+- items **added**, **removed**, **changed** (each changed field, old → new) and **moved** to another sheet;
+- your changes that point to removed items and will be dropped;
+- **conflicts**: fields you edited whose source value changed too. Keep your value or use the new one.
+
+**Apply update** stores the file in `data/raw`, points `data/current.json` to it, writes the report to
+`data/source-update.json` and moves your changes to the new rows. Data → **Last source update…**
+shows the report again; Advanced → Last source update filters the added or changed items in the table.
+
+### Work on several computers
+
+Commit `data/raw/<new file>.xlsx`, `data/current.json` and `data/source-update.json`, then `git pull`
+on the other computer and restart `server.py`: it rebuilds `data/source.json` from the new file.
+Changes kept in that browser are re-mapped to the new version on load, and a notice says how many
+items were found and lists what changed. Changes themselves are not in git: move them with
+Export / Import changes.
+
+With no source table at all (fresh clone without the .xlsx) the UI asks to upload it first.
 
 Browser storage can be cleared by the browser. Export your changes to keep a copy.
 
@@ -45,9 +72,10 @@ Browser storage can be cleared by the browser. Export your changes to keep a cop
 ## Run
 
     python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
-    .venv/bin/python scripts/extract.py      # makes data/source.json (again when the .xlsx changes)
     (cd app && npm install && npm run build) # builds the UI into web/dist
-    .venv/bin/python server.py               # http://localhost:8765
+    .venv/bin/python server.py               # http://localhost:8765, builds data/source.json if needed
+
+`scripts/extract.py [file.xlsx]` writes `data/source.json` by hand (default: the file in `data/current.json`).
 
 To change the UI, keep `server.py` running and start Vite with hot reload:
 
@@ -56,8 +84,9 @@ To change the UI, keep `server.py` running and start Vite with hot reload:
 Note: the dev server (port 5173) and the built UI (port 8765) are different origins,
 so each has its own browser storage. Use Export / Import changes to move data between them.
 
-Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
-(localStorage, transfer files), `app/src/lib/filters.ts` (tiers, filters, search syntax),
+Code map: `app/src/lib/curation.ts` (load, undo, save, re-map on a new source version),
+`app/src/lib/storage.ts` (localStorage, transfer files), `app/src/lib/sourceUpdate.ts` (item keys,
+source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, first run), `app/src/lib/filters.ts` (tiers, filters, search syntax),
 `app/src/lib/view.ts` (sort, groups), `app/src/components/`, `app/src/App.tsx`.
 
 ## Use

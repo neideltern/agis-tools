@@ -1,8 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { itemKeys, matchKeys, referencedIds, remapState, type UpdateReport } from './sourceUpdate'
 import { loadState, saveState } from './storage'
 import type { CurationState, Item, Sheet, Source } from './types'
 
 export type SaveStatus = { kind: 'idle' | 'saved' | 'error'; at?: string }
+
+/** The changes were made for another source version and have been re-mapped to the loaded one. */
+export interface Rebind {
+  from: { file: string; sha256: string }
+  to: { file: string; sha256: string }
+  kept: number
+  moved: number // same item, other row or sheet
+  lost: string[] // old ids of items not found in the loaded version
+}
 
 export interface Index {
   byId: Map<string, Item> // items with edits applied
@@ -10,6 +20,7 @@ export interface Index {
   sheetOf: Map<string, Sheet>
   memberOf: Map<string, string> // itemId -> groupId
   dupsOf: Map<string, string[]> // mainId -> dupIds
+  updateOf: Map<string, 'added' | 'updated'> // items added or changed by the last source update
 }
 
 export function nameOf(it: Item, sh: Sheet | undefined) {
@@ -54,18 +65,31 @@ export function useCuration() {
   const [undoDepth, setUndoDepth] = useState(0)
   const [status, setStatus] = useState<SaveStatus>(() => ({ kind: 'idle', at: loadState().updatedAt }))
   const [error, setError] = useState<string | null>(null)
+  const [noSource, setNoSource] = useState(false) // the server has no source table yet
+  const [rebind, setRebind] = useState<Rebind | null>(null)
+  const [lastUpdate, setLastUpdate] = useState<UpdateReport | null>(null)
   const undoStack = useRef<CurationState[]>([])
   const stateRef = useRef<CurationState>(state)
+  const keysRef = useRef<{ sha: string; file: string; keys: Map<string, string> } | null>(null)
 
   useEffect(() => {
-    fetch('/data/source.json')
+    fetch('/data/source.json', { cache: 'no-store' })
       .then((r) => {
+        if (r.status === 404) { setNoSource(true); return null }
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
         return r.json() as Promise<Source>
       })
-      .then(setSource)
+      .then((s) => { if (s) setSource(s) })
       .catch((e) => setError(String(e)))
+    fetch('/data/source-update.json', { cache: 'no-store' })
+      .then((r) => (r.ok ? (r.json() as Promise<UpdateReport>) : null))
+      .then(setLastUpdate)
+      .catch(() => {})
   }, [])
+
+  const setKeys = (src: Source) => {
+    keysRef.current = { sha: src.meta.sha256, file: src.meta.file, keys: itemKeys(src) }
+  }
 
   const original = useMemo(() => {
     const m = new Map<string, Item>()
@@ -83,6 +107,15 @@ export function useCuration() {
     return { byId, sheetOf }
   }, [source])
 
+  const updateOf = useMemo(() => {
+    const m = new Map<string, 'added' | 'updated'>()
+    if (lastUpdate && rawSource && lastUpdate.to.sha256 === rawSource.meta.sha256) {
+      for (const e of lastUpdate.updated) m.set(e.id, 'updated')
+      for (const e of lastUpdate.added) m.set(e.id, 'added')
+    }
+    return m
+  }, [lastUpdate, rawSource])
+
   const index: Index | null = useMemo(() => {
     if (!base) return null
     const memberOf = new Map<string, string>()
@@ -92,8 +125,8 @@ export function useCuration() {
       if (!dupsOf.has(m)) dupsOf.set(m, [])
       dupsOf.get(m)!.push(d)
     }
-    return { ...base, original, memberOf, dupsOf }
-  }, [base, original, state])
+    return { ...base, original, memberOf, dupsOf, updateOf }
+  }, [base, original, state, updateOf])
 
   const commit = useCallback((next: CurationState, pushUndo: boolean) => {
     if (pushUndo) {
@@ -101,7 +134,14 @@ export function useCuration() {
       if (undoStack.current.length > 100) undoStack.current.shift()
     }
     setUndoDepth(undoStack.current.length)
-    const stamped = { ...next, updatedAt: new Date().toISOString() }
+    // bind the changes to the source version: its hash and the key of every referenced item
+    const k = keysRef.current
+    const keys: Record<string, string> = {}
+    if (k) for (const id of referencedIds(next)) { const key = k.keys.get(id); if (key) keys[id] = key }
+    const stamped: CurationState = {
+      ...next, updatedAt: new Date().toISOString(),
+      ...(k ? { source: { file: k.file, sha256: k.sha }, keys } : {}),
+    }
     stateRef.current = stamped
     setState(stamped)
     setStatus(saveState(stamped) ? { kind: 'saved', at: stamped.updatedAt } : { kind: 'error' })
@@ -141,6 +181,46 @@ export function useCuration() {
   /** Replace the whole state (import). Can be undone. */
   const replace = useCallback((next: CurationState) => commit(next, true), [commit])
 
+  // When the loaded source is not the version the changes were made for (git pull brought a new
+  // .xlsx, or a source update in another tab), re-map the ids by item key.
+  useEffect(() => {
+    if (!rawSource) return
+    setKeys(rawSource)
+    const st = stateRef.current
+    if (st.source?.sha256 === rawSource.meta.sha256) return
+    if (!st.source || !st.keys) { // changes from before versions were tracked: they belong to this one
+      if (referencedIds(st).size || Object.keys(st.stores ?? {}).length) commit(st, false)
+      return
+    }
+    const oldKeys = st.keys
+    const match = matchKeys(Object.values(oldKeys), keysRef.current!.keys)
+    let kept = 0, moved = 0
+    const lost: string[] = []
+    const seen = new Map<string, string | null>()
+    const next = remapState(st, (id) => {
+      if (seen.has(id)) return seen.get(id)!
+      const out = match.get(oldKeys[id] ?? '') ?? null
+      if (!out) lost.push(id)
+      else if (out === id) kept++
+      else moved++
+      seen.set(id, out)
+      return out
+    })
+    undoStack.current = [] // undo steps hold ids of the other version
+    commit(next, false)
+    setRebind({ from: st.source, to: { file: rawSource.meta.file, sha256: rawSource.meta.sha256 }, kept, moved, lost })
+  }, [rawSource, commit])
+
+  /** Switch to a new source version with the changes already re-mapped to it. Clears undo. */
+  const applySource = useCallback((src: Source, next: CurationState, report: UpdateReport | null) => {
+    setKeys(src)
+    if (report) setLastUpdate(report)
+    undoStack.current = []
+    commit(next, false)
+    setNoSource(false)
+    setSource(src)
+  }, [commit])
+
   const undo = useCallback(() => {
     const prev = undoStack.current.pop()
     if (prev) commit(prev, false)
@@ -158,7 +238,12 @@ export function useCuration() {
     return () => window.removeEventListener('storage', onStorage)
   }, [])
 
-  return { source, state, index, mutate, replace, undo, canUndo: undoDepth > 0, status, error }
+  return {
+    rawSource, source, state, index, mutate, replace, undo, canUndo: undoDepth > 0, status, error,
+    noSource, rebind, clearRebind: () => setRebind(null), applySource, lastUpdate,
+    /** First source table: changes already in this browser are bound or re-mapped to it. */
+    loadSource: (src: Source) => { setNoSource(false); setSource(src) },
+  }
 }
 
 export function newGroupId() {

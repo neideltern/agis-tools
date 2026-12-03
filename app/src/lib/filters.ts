@@ -153,6 +153,8 @@ export function makeMatcher(sh: Sheet, f: Filters, terms: Term[], st: CurationSt
     if (f.dup === 'unmarked' && (st.duplicates[it.id] || idx.dupsOf.has(it.id))) return false
     if (f.edited === 'edited' && !st.edits?.[it.id]) return false
     if (f.edited === 'unedited' && st.edits?.[it.id]) return false
+    if (f.update === 'added' && idx.updateOf.get(it.id) !== 'added') return false
+    if (f.update === 'updated' && idx.updateOf.get(it.id) !== 'updated') return false
     const store = f.store ?? 'any'
     if (store !== 'any') {
       const sid = st.storeOf?.[it.id]
@@ -170,7 +172,7 @@ export function makeMatcher(sh: Sheet, f: Filters, terms: Term[], st: CurationSt
 export function activeFilterCount(f: Filters) {
   return Object.values(f.facets).filter((v) => v.length).length
     + f.rules.filter((r) => r.value || r.op === 'empty' || r.op === 'not_empty').length
-    + (f.group !== 'any' ? 1 : 0) + (f.dup !== 'any' ? 1 : 0) + ((f.edited ?? 'any') !== 'any' ? 1 : 0)
+    + (f.group !== 'any' ? 1 : 0) + (f.dup !== 'any' ? 1 : 0) + ((f.edited ?? 'any') !== 'any' ? 1 : 0) + ((f.update ?? 'any') !== 'any' ? 1 : 0)
     + ((f.store ?? 'any') !== 'any' ? 1 : 0)
     + ((f.tags ?? []).length ? 1 : 0)
 }

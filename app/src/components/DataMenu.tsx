@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { ChevronDown, Database, FileDown, FileJson, FileSpreadsheet, FileUp, RotateCcw } from 'lucide-react'
+import { ChevronDown, Database, FileClock, FileDown, FileJson, FileSpreadsheet, FileUp, RefreshCw, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import {
@@ -24,10 +24,12 @@ interface Props {
   state: CurationState
   tweakIdOf: (id: string) => string
   onReplace: (st: CurationState) => void
+  onUpdateSource: () => void
+  onViewUpdate: (() => void) | null // null: no update report for the loaded source
 }
 
 /** Move changes between instances, export the modified table, reset. */
-export function DataMenu({ source, state, tweakIdOf, onReplace }: Props) {
+export function DataMenu({ source, state, tweakIdOf, onReplace, onUpdateSource, onViewUpdate }: Props) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [plan, setPlan] = useState<ImportPlan | null>(null)
   const [confirmReset, setConfirmReset] = useState(false)
@@ -90,10 +92,16 @@ export function DataMenu({ source, state, tweakIdOf, onReplace }: Props) {
             <DropdownMenuItem onClick={() => exportTable('json')}><FileJson />Download .json</DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>Source table · {source.meta.file}</DropdownMenuLabel>
+            <DropdownMenuItem onClick={onUpdateSource}><RefreshCw />Update source table…</DropdownMenuItem>
+            <DropdownMenuItem disabled={!onViewUpdate} onClick={() => onViewUpdate?.()}><FileClock />Last source update…</DropdownMenuItem>
+          </DropdownMenuGroup>
+          <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => setConfirmReset(true)}><RotateCcw />Reset all changes…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
-      <input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => onFile(e.target.files?.[0])} />
+      <input id="agis-import-changes" ref={fileRef} type="file" accept="application/json,.json" hidden onChange={(e) => onFile(e.target.files?.[0])} />
 
       <Dialog open={!!plan} onOpenChange={(o) => { if (!o) setPlan(null) }}>
         <DialogContent className="sm:max-w-lg">
@@ -107,8 +115,8 @@ export function DataMenu({ source, state, tweakIdOf, onReplace }: Props) {
               </DialogHeader>
               <div className="grid gap-2 text-sm">
                 {!plan.sameSource && (
-                  <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
-                    The file was made from a different source table. Items were matched by TweakDB ID.
+                  <p className="rounded-md bg-amber-500/10 p-2 text-xs">
+                    The file was made from a different version of the source table. Items were matched by TweakDB ID.
                   </p>
                 )}
                 <Stat label="In the file" value={summary(pc)} />
@@ -116,7 +124,7 @@ export function DataMenu({ source, state, tweakIdOf, onReplace }: Props) {
                 <Stat label="Item ids re-mapped" value={plan.remapped} />
                 <Stat label="Items not found" value={plan.lost.length} warn={plan.lost.length > 0} />
                 {plan.lost.length > 0 && (
-                  <div className="max-h-28 overflow-auto rounded-md border p-2 font-mono text-xs text-muted-foreground">
+                  <div className="max-h-28 overflow-auto rounded-md bg-muted/50 p-2 font-mono text-xs text-muted-foreground">
                     {plan.lost.map((id) => <div key={id}>{id} {plan.file.refs[id] && `(${plan.file.refs[id]})`}</div>)}
                   </div>
                 )}
