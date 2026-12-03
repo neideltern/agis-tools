@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ChevronDown, ChevronRight, CornerDownRight, Pencil, RotateCcw, Ungroup } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -41,6 +41,7 @@ interface Props {
   stores: StoreOpts
   onStore: (id: string, storeId: string | null) => void
   tagActions: (ids: string[]) => TagActions
+  empty?: ReactNode // shown when no row matches
 }
 
 type Editing = { id: string; column: string } | null
@@ -144,7 +145,7 @@ export function ItemTable(p: Props) {
             if (row.type === 'group') {
               const all = row.memberIds.every((id) => p.selected.has(id))
               return (
-                <tr key={'g' + row.gid} style={{ height: ROW_H }} className="bg-indigo-50 dark:bg-indigo-950/40">
+                <tr key={'g' + row.gid} style={{ height: ROW_H }} className="bg-muted/40">
                   <td className="border-b border-l-[3px] border-l-indigo-400 px-3">
                     <Checkbox checked={all} onCheckedChange={(on) => p.onSelectMany(row.memberIds, !!on)} aria-label="Select group" />
                   </td>
@@ -196,7 +197,7 @@ export function ItemTable(p: Props) {
           {padBottom > 0 && <tr style={{ height: padBottom }}><td colSpan={colSpan} /></tr>}
         </tbody>
       </table>
-      {p.rows.length === 0 && <div className="p-10 text-center text-muted-foreground">No items match</div>}
+      {p.rows.length === 0 && p.empty}
       <datalist id="edit-suggestions">{suggestions.map((v) => <option key={v} value={v} />)}</datalist>
     </div>
   )
@@ -243,7 +244,7 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
       style={{ height: ROW_H }}
       className={cn(
         'group/row cursor-pointer',
-        r.selected ? 'bg-amber-100 dark:bg-amber-900/40' : dupOf ? 'bg-red-50 dark:bg-red-950/30' : 'hover:bg-muted/60',
+        r.selected ? 'bg-muted' : dupOf ? 'bg-destructive/5 hover:bg-destructive/10' : 'hover:bg-muted/50',
       )}
       onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }}
       onClick={(e) => {
@@ -269,7 +270,11 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
           return (
             <td key={c.key} className={cn('border-b px-1', dimmed && 'opacity-50')} data-no-row>
               <StoreSelect value={st.storeOf?.[it.id]} stores={r.stores} onChange={(sid) => r.onStore(it.id, sid)}
-                className="h-7 border-transparent bg-transparent shadow-none hover:border-input dark:bg-transparent" />
+                className={cn(
+                  'h-7 border-transparent bg-transparent shadow-none hover:border-input dark:bg-transparent dark:hover:bg-input/30',
+                  '[&>svg]:opacity-0 group-hover/row:[&>svg]:opacity-100 aria-expanded:[&>svg]:opacity-100',
+                  !st.storeOf?.[it.id] && 'text-muted-foreground/60',
+                )} />
             </td>
           )
         }

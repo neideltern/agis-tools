@@ -5,7 +5,7 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Separator } from '@/components/ui/separator'
-import { cn } from '@/lib/utils'
+import { cn, titleCase } from '@/lib/utils'
 
 export interface BulkFlags {
   count: number
@@ -38,7 +38,7 @@ interface Props extends BulkFlags {
 export function BulkBar(p: Props) {
   if (!p.count) return null
   return (
-    <div className="fixed bottom-5 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-0.5 rounded-xl border bg-popover p-1.5 whitespace-nowrap text-popover-foreground shadow-xl">
+    <div className="absolute bottom-12 left-1/2 z-40 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-0.5 rounded-xl border bg-popover p-1.5 whitespace-nowrap text-popover-foreground shadow-xl">
       <span className="pl-2 text-sm font-semibold tabular-nums">{p.count} selected</span>
       <Button variant="ghost" size="icon-sm" onClick={p.onClear} title="Clear selection (Esc)" aria-label="Clear selection"><X /></Button>
       <Sep />
@@ -64,7 +64,7 @@ export function BulkBar(p: Props) {
           <DropdownMenuGroup>
             <DropdownMenuLabel>Field</DropdownMenuLabel>
             {p.columns.map((c) => (
-              <DropdownMenuItem key={c} onClick={() => p.onEditColumn(c)}>{c}…</DropdownMenuItem>
+              <DropdownMenuItem key={c} onClick={() => p.onEditColumn(c)}>{titleCase(c)}…</DropdownMenuItem>
             ))}
           </DropdownMenuGroup>
         </DropdownMenuContent>

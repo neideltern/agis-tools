@@ -1,10 +1,11 @@
-import { Columns3 } from 'lucide-react'
+import { Settings2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem,
   DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import type { Sheet, UiPrefs } from '@/lib/types'
+import { titleCase } from '@/lib/utils'
 import { allColumnsFor, canHideColumn, isColumnShown } from '@/lib/view'
 
 /** Show or hide table columns, reset widths. Kept per sheet. */
@@ -21,12 +22,12 @@ export function ColumnsMenu({ sheet, prefs, setPrefs }: {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
-        <Columns3 />Columns
+        <Settings2 />Columns
         <span className="text-xs text-muted-foreground tabular-nums">{shown}/{cols.length}</span>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-[70vh] w-56">
+      <DropdownMenuContent align="end" className="max-h-[70vh] w-56">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Columns · {sheet.name}</DropdownMenuLabel>
+          <DropdownMenuLabel>Columns · {titleCase(sheet.name)}</DropdownMenuLabel>
           {cols.map((c) => (
             <DropdownMenuCheckboxItem
               key={c.key}

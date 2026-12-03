@@ -1,5 +1,5 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { LayoutList, Search, Store as StoreIcon, Undo2 } from 'lucide-react'
+import { ChevronRight, Search, SearchX, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { BulkBar } from '@/components/BulkBar'
 import { ColumnsMenu } from '@/components/ColumnsMenu'
@@ -7,21 +7,24 @@ import { BulkTagsDialog, pickColor, type TagActions } from '@/components/Tags'
 import { StoreAssignDialog, StoreDialog, storeOptions, StoresPage, type StoreDraft } from '@/components/Stores'
 import { DataMenu } from '@/components/DataMenu'
 import { BulkEditDialog, DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
-import { FilterChips, FiltersPanel } from '@/components/FiltersPanel'
+import { AppSidebar } from '@/components/AppSidebar'
+import { titleCase } from '@/lib/utils'
+import { DisplayMenu } from '@/components/DisplayMenu'
+import { FilterBar } from '@/components/FiltersPanel'
 import { ItemTable } from '@/components/ItemTable'
 import { Button } from '@/components/ui/button'
-import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
+import { Kbd } from '@/components/ui/kbd'
+import { Separator } from '@/components/ui/separator'
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { TooltipProvider } from '@/components/ui/tooltip'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   commonName, editableColumns, nameOf, newGroupId, newStoreId, newTagId, storeCategories, useCuration, type SaveStatus,
 } from '@/lib/curation'
 import { usePrefs } from '@/lib/prefs'
-import { cn } from '@/lib/utils'
-import { EMPTY_FILTERS, type Filters, type Item, type Sheet, type UiPrefs } from '@/lib/types'
+import { EMPTY_FILTERS, type Filters, type Item, type Sheet } from '@/lib/types'
 import { buildView, columnsFor, columnWidth, hideStoredActive, viewCounts } from '@/lib/view'
 
 type DialogState =
@@ -318,51 +321,52 @@ export default function App() {
   const onSort = (key: string) =>
     setPrefs((p) => ({ sort: p.sort?.key === key ? (p.sort.dir > 0 ? { key, dir: -1 } : null) : { key, dir: 1 } }))
 
-  const sheetCount = counts.get(sheet.name) ?? { total: 0, byCat: new Map<string, number>() }
   const curCat = prefs.cat[sheet.name] ?? '*'
+
+  const crumbs = page === 'stores' ? ['Mod', 'Stores'] : [titleCase(sheet.name), curCat === '*' ? 'All items' : titleCase(curCat)]
 
   return (
     <TooltipProvider>
-      <div className="flex h-screen flex-col gap-3 bg-background p-4 pb-0 text-foreground">
-        {/* header: sheets */}
-        <header className="flex items-center gap-4">
-          <div className="font-semibold tracking-wide whitespace-nowrap">
-            AGIS <span className="font-normal text-muted-foreground">item curator</span>
-          </div>
-          <Tabs value={page} onValueChange={(v) => { setPrefs({ page: v as 'items' | 'stores' }); clearSel() }}>
-            <TabsList>
-              <TabsTrigger value="items" className="px-2.5"><LayoutList />Items</TabsTrigger>
-              <TabsTrigger value="stores" className="px-2.5">
-                <StoreIcon />Stores
-                <span className="text-xs font-normal text-muted-foreground tabular-nums">{stores.length}</span>
-              </TabsTrigger>
-            </TabsList>
-          </Tabs>
-          {page === 'stores' ? <div className="flex-1" /> : (
-          <Tabs value={sheet.name} onValueChange={(v) => setSheet(String(v))} className="min-w-0 flex-1">
-            <TabsList className="max-w-full justify-start overflow-x-auto">
-              {source.sheets.map((s) => (
-                <TabsTrigger key={s.name} value={s.name} className="flex-none px-2.5">
-                  {s.name}
-                  <span className="text-xs font-normal text-muted-foreground tabular-nums">{counts.get(s.name)?.total ?? 0}</span>
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
-          )}
-          <SaveIndicator status={cur.status} />
-          <Button variant="ghost" size="sm" disabled={!cur.canUndo} onClick={undo} title="Undo (⌘Z)">
-            <Undo2 />Undo
-          </Button>
-          <DataMenu
-            source={source}
-            state={state}
-            tweakIdOf={(id) => index.byId.get(id)?.tweakId ?? ''}
-            onReplace={(st) => { cur.replace(st); clearSel() }}
-          />
-        </header>
+      <SidebarProvider className="h-svh overflow-hidden" style={{ '--sidebar-width': '15rem' } as React.CSSProperties}>
+        <AppSidebar
+          sheets={source.sheets}
+          page={page}
+          sheet={sheet.name}
+          cat={curCat}
+          counts={counts}
+          storeCount={stores.length}
+          onSheet={(name) => { if (page !== 'items') setPrefs({ page: 'items' }); if (name !== sheet.name) setSheet(name) }}
+          onCat={(c) => { if (page !== 'items') setPrefs({ page: 'items' }); setCat(c) }}
+          onStores={() => { setPrefs({ page: 'stores' }); clearSel() }}
+          footer={<SaveIndicator status={cur.status} />}
+        />
+        <SidebarInset className="min-w-0 overflow-hidden">
+          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
+            <SidebarTrigger className="-ml-1" />
+            <Separator orientation="vertical" className="mr-1 h-4" />
+            <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
+              <span className="truncate text-muted-foreground">{crumbs[0]}</span>
+              <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+              <span className="truncate font-medium">{crumbs[1]}</span>
+            </nav>
+            <div className="ml-auto flex items-center gap-1">
+              <Tooltip>
+                <TooltipTrigger render={<Button variant="ghost" size="sm" disabled={!cur.canUndo} onClick={undo} />}>
+                  <Undo2 />Undo
+                </TooltipTrigger>
+                <TooltipContent>Undo <Kbd>⌘Z</Kbd></TooltipContent>
+              </Tooltip>
+              <DataMenu
+                source={source}
+                state={state}
+                tweakIdOf={(id) => index.byId.get(id)?.tweakId ?? ''}
+                onReplace={(st) => { cur.replace(st); clearSel() }}
+              />
+            </div>
+          </header>
 
-        {page === 'stores' ? (
+          {page === 'stores' ? (
+            <div className="min-h-0 flex-1 overflow-auto p-4">
           <StoresPage
             state={state}
             index={index}
@@ -378,111 +382,115 @@ export default function App() {
             }}
             onShowItems={showStoreItems}
           />
-        ) : (<>
-        {/* categories */}
-        <div role="radiogroup" aria-label="Category" className="flex flex-wrap gap-1">
-          <CatBadge label="All" n={sheetCount.total} active={curCat === '*'} onClick={() => setCat('*')} />
-          {sheet.categories.map((c) => (
-            <CatBadge key={c} label={c} n={sheetCount.byCat.get(c) ?? 0} active={curCat === c} onClick={() => setCat(c)} />
-          ))}
-        </div>
-
-        {/* toolbar */}
-        <div className="grid gap-2">
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <div className="relative w-[28rem] max-w-full">
-              <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                ref={searchRef}
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder='Search: name, TweakDB ID, tier:5, -tag:patch, "two words"  ( / )'
-                className="pl-8"
-              />
             </div>
-            <FiltersPanel sheet={sheet} items={catItems} filters={filters} onChange={setFilters} stores={state.stores ?? {}}
-              tags={state.tags ?? {}} tagsOf={state.tagsOf ?? {}} />
-            <ColumnsMenu sheet={sheet} prefs={prefs} setPrefs={setPrefs} />
-            <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showHidden" label="Show hidden" />
-            <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showDups" label="Show duplicates" />
-            <Label className="cursor-pointer font-normal text-muted-foreground" title="Hide items marked ICONIC">
-              <Checkbox checked={prefs.iconic === 'hide'} onCheckedChange={(on) => setPrefs({ iconic: on ? 'hide' : 'all' })} />
-              Hide iconic
-            </Label>
-            <Label className="cursor-pointer font-normal text-muted-foreground" title="Show only items marked ICONIC">
-              <Checkbox checked={prefs.iconic === 'only'} onCheckedChange={(on) => setPrefs({ iconic: on ? 'only' : 'all' })} />
-              Only iconic
-            </Label>
-            {(() => {
-              const paused = !!prefs.hideStored && !hideStoredActive(prefs, filters)
-              return (
-                <Label className={cn('cursor-pointer font-normal text-muted-foreground', paused && 'opacity-60')}
-                  title={paused ? 'Not applied: the Store filter shows items in a store' : 'Hide items that are already in a store'}>
-                  <Checkbox checked={!!prefs.hideStored} onCheckedChange={(on) => setPrefs({ hideStored: !!on })} />
-                  Hide items in a store{paused && ' (off while the Store filter is set)'}
-                </Label>
-              )
-            })()}
-            <span className="ml-auto text-xs text-muted-foreground tabular-nums">
-              {view.order.length} shown · {view.stats.active} active · {view.stats.hidden} hidden · {view.stats.dups} duplicates · {plural(view.stats.groups, 'group')}
-            </span>
-          </div>
-          <FilterChips sheet={sheet} filters={filters} onChange={setFilters} stores={state.stores ?? {}} tags={state.tags ?? {}} />
-        </div>
+          ) : (
+            <div className="relative flex min-h-0 flex-1 flex-col gap-3 p-3 pb-0">
+              {/* toolbar: search, filters | display, columns */}
+              <div className="flex items-start gap-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <InputGroup className="h-8 w-52 2xl:w-72">
+                  <InputGroupAddon><Search /></InputGroupAddon>
+                  <InputGroupInput
+                    ref={searchRef}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search items…"
+                    title='Syntax: word, -word, "two words", tier:5, id:Preset_, -tag:patch'
+                  />
+                  <InputGroupAddon align="inline-end">
+                    {query
+                      ? <InputGroupButton size="icon-xs" onClick={() => setQuery('')} aria-label="Clear search"><X /></InputGroupButton>
+                      : <Kbd>/</Kbd>}
+                  </InputGroupAddon>
+                </InputGroup>
+                <FilterBar sheet={sheet} items={catItems} filters={filters} onChange={setFilters}
+                  stores={state.stores ?? {}} tags={state.tags ?? {}} tagsOf={state.tagsOf ?? {}} storeOf={state.storeOf ?? {}} />
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <DisplayMenu prefs={prefs} setPrefs={setPrefs} storePaused={!!prefs.hideStored && !hideStoredActive(prefs, filters)} />
+                  <ColumnsMenu sheet={sheet} prefs={prefs} setPrefs={setPrefs} />
+                </div>
+              </div>
 
-        <ItemTable
-          sheet={sheet}
-          columns={columns}
-          rows={view.rows}
-          order={view.order}
-          state={state}
-          index={index}
-          selected={selected}
-          expandedMains={expandedMains}
-          sort={prefs.sort}
-          onSort={onSort}
-          onRowClick={onRowClick}
-          onSelectMany={onSelectMany}
-          onToggleMain={toggleMain}
-          onGroupToggle={toggleGroup}
-          onGroupRename={(gid) => setDialog({ kind: 'rename', gid })}
-          onGroupUngroup={ungroupWhole}
-          onEdit={(id, column, value) => {
-            const before = state.edits?.[id]?.[column] ?? index.original.get(id)?.cells[column] ?? ''
-            if (value !== null && value.trim() === before) return
-            editField([id], column, value)
-            notify(value === null ? `${column}: back to the source value` : `${column} edited`)
-          }}
-          widths={columns.map((c) => columnWidth(sheet, prefs, c))}
-          onResize={(key, w) => setPrefs((p) => ({ widths: { ...p.widths, [sheet.name]: { ...p.widths?.[sheet.name], [key]: w } } }))}
-          stores={stores}
-          onStore={(id, sid) => assignStore([id], sid)}
-          tagActions={tagActions}
-        />
-        </>)}
-        <div className="h-4 shrink-0" />
-      </div>
+              <ItemTable
+                sheet={sheet}
+                columns={columns}
+                rows={view.rows}
+                order={view.order}
+                state={state}
+                index={index}
+                selected={selected}
+                expandedMains={expandedMains}
+                sort={prefs.sort}
+                onSort={onSort}
+                onRowClick={onRowClick}
+                onSelectMany={onSelectMany}
+                onToggleMain={toggleMain}
+                onGroupToggle={toggleGroup}
+                onGroupRename={(gid) => setDialog({ kind: 'rename', gid })}
+                onGroupUngroup={ungroupWhole}
+                onEdit={(id, column, value) => {
+                  const before = state.edits?.[id]?.[column] ?? index.original.get(id)?.cells[column] ?? ''
+                  if (value !== null && value.trim() === before) return
+                  editField([id], column, value)
+                  notify(value === null ? `${column}: back to the source value` : `${column} edited`)
+                }}
+                widths={columns.map((c) => columnWidth(sheet, prefs, c))}
+                onResize={(key, w) => setPrefs((p) => ({ widths: { ...p.widths, [sheet.name]: { ...p.widths?.[sheet.name], [key]: w } } }))}
+                stores={stores}
+                onStore={(id, sid) => assignStore([id], sid)}
+                tagActions={tagActions}
+                empty={
+                  <Empty className="py-16">
+                    <EmptyHeader>
+                      <EmptyMedia variant="icon"><SearchX /></EmptyMedia>
+                      <EmptyTitle>No items match</EmptyTitle>
+                      <EmptyDescription>
+                        Nothing in {curCat === '*' ? titleCase(sheet.name) : titleCase(curCat)} matches the search, filters and display options.
+                      </EmptyDescription>
+                    </EmptyHeader>
+                    <EmptyContent>
+                      <Button variant="outline" size="sm" onClick={() => { setQuery(''); setFilters(EMPTY_FILTERS) }}>
+                        Clear search and filters
+                      </Button>
+                    </EmptyContent>
+                  </Empty>
+                }
+              />
 
-      <BulkBar
-        count={page === 'items' ? ids.length : 0}
-        canHide={ids.some((id) => !state.hidden[id])}
-        canUnhide={ids.some((id) => !!state.hidden[id])}
-        canGroup={ids.length >= 2}
-        canUngroup={ids.some((id) => index.memberOf.has(id))}
-        canDup={ids.length >= 2}
-        canUndup={ids.some((id) => !!state.duplicates[id] || index.dupsOf.has(id))}
-        onHide={() => hide(true)}
-        onUnhide={() => hide(false)}
-        onGroup={openGroup}
-        onUngroup={ungroupSelected}
-        onDup={openDup}
-        onUndup={undupSelected}
-        columns={editableColumns(sheet)}
-        onEditColumn={(column) => setDialog({ kind: 'edit', ids, column })}
-        onStore={() => setDialog({ kind: 'store', ids })}
-        onTags={() => setDialog({ kind: 'tags', ids })}
-        onClear={clearSel}
-      />
+              <footer className="flex h-9 shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums">
+                <span><span className="font-medium text-foreground">{view.order.length}</span> shown</span>
+                <Separator orientation="vertical" className="h-3" />
+                <span>{view.stats.active} active</span>
+                <span>{view.stats.hidden} hidden</span>
+                <span>{plural(view.stats.dups, 'duplicate')}</span>
+                <span>{plural(view.stats.groups, 'group')}</span>
+              </footer>
+                <BulkBar
+                  count={ids.length}
+                  canHide={ids.some((id) => !state.hidden[id])}
+                  canUnhide={ids.some((id) => !!state.hidden[id])}
+                  canGroup={ids.length >= 2}
+                  canUngroup={ids.some((id) => index.memberOf.has(id))}
+                  canDup={ids.length >= 2}
+                  canUndup={ids.some((id) => !!state.duplicates[id] || index.dupsOf.has(id))}
+                  onHide={() => hide(true)}
+                  onUnhide={() => hide(false)}
+                  onGroup={openGroup}
+                  onUngroup={ungroupSelected}
+                  onDup={openDup}
+                  onUndup={undupSelected}
+                  columns={editableColumns(sheet)}
+                  onEditColumn={(column) => setDialog({ kind: 'edit', ids, column })}
+                  onStore={() => setDialog({ kind: 'store', ids })}
+                  onTags={() => setDialog({ kind: 'tags', ids })}
+                  onClear={clearSel}
+                />
+            </div>
+          )}
+        </SidebarInset>
+      </SidebarProvider>
+
 
       <GroupNameDialog
         open={dialog?.kind === 'group' || dialog?.kind === 'rename'}
@@ -585,43 +593,7 @@ export default function App() {
   )
 }
 
-/** Category filter chip; the count is what the category shows with the current filters. */
-function CatBadge({ label, n, active, onClick }: { label: string; n: number; active: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={active}
-      onClick={onClick}
-      className={cn(
-        'inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium whitespace-nowrap transition-colors',
-        active
-          ? 'border-primary bg-primary text-primary-foreground'
-          : 'border-border bg-transparent text-foreground hover:bg-muted',
-        !active && !n && 'opacity-45',
-      )}
-    >
-      {label}
-      <span className={cn('tabular-nums', active ? 'text-primary-foreground/70' : 'text-muted-foreground')}>{n}</span>
-    </button>
-  )
-}
 
-type BoolKey = 'showHidden' | 'showDups'
-
-function PrefCheck({ prefs, setPrefs, k, label }: {
-  prefs: UiPrefs
-  setPrefs: (p: Partial<UiPrefs>) => void
-  k: BoolKey
-  label: string
-}) {
-  return (
-    <Label className="cursor-pointer font-normal text-muted-foreground">
-      <Checkbox checked={prefs[k]} onCheckedChange={(on) => setPrefs({ [k]: !!on })} />
-      {label}
-    </Label>
-  )
-}
 
 function SaveIndicator({ status }: { status: SaveStatus }) {
   if (status.kind === 'error') return <span className="text-xs text-destructive">Not saved: browser storage is blocked</span>

@@ -128,3 +128,10 @@
     @apply font-sans;
     }
 }
+/* thin scrollbars in theme colours (the default light bar stands out in dark mode) */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklch, var(--muted-foreground) 45%, transparent) transparent;
+  }
+}

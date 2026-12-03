@@ -62,10 +62,15 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
 
 ## Use
 
-- Tabs = sheets (WEAPONS, MODS, CYBERWARE, CLOTHES, CRAFTING, VEHICLES, MISC, PROGRESS).
-  Category badges under them = the TYPE / SLOT / CATEGORY column of the sheet.
-  The counters on sheet tabs and category badges show how many items the table would show there
-  with the current search, filters and toggles (hidden and duplicate items count only when shown).
+- **Sidebar**: sheets (WEAPONS, MODS, CYBERWARE, CLOTHES, CRAFTING, VEHICLES, MISC, PROGRESS),
+  the Stores page, and the categories of the open sheet (the TYPE / SLOT / CATEGORY column).
+  The counters show how many items the table would show there with the current search, filters
+  and display options (hidden and duplicate items count only when shown).
+  `⌘B` or the button in the header collapses the sidebar to icons.
+- **Toolbar**: search, one filter button per short column (TIER, TAG…), Store, Custom tags and
+  **Advanced** (group, duplicate and edit state, rules). **Display** (hidden items, duplicates,
+  hide items in a store, iconic items) and **Columns** are on the right.
+  The footer shows how many items are shown, active, hidden, duplicates and groups.
 - Click a row to select it, Shift+click to select a range, header checkbox = all visible.
 - Bulk bar: × (clear selection), Hide / Restore, Group… / Leave group, Duplicates… / Not a duplicate,
   and **Edit…**: Store…, Custom tags… or any field of the sheet.
@@ -74,35 +79,35 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
   Each action shows a toast with Undo.
 - **Edit fields**: double-click a cell, then Enter to save or Esc to cancel. The ↺ button in the
   editor returns the source value. Every column can be edited except TWEAKDB ID and COMMAND
-  (COMMAND holds the TweakDB ID). Editing the category column moves the item to that sub-tab.
+  (COMMAND holds the TweakDB ID). Editing the category column moves the item to that category.
   Bulk bar → Edit… → a field sets that column on all selected items.
   Edited cells have an amber tint and a corner mark; the tooltip shows the source value.
   The STATUS column shows an "edited" badge with the list of changes.
 - Tiers use the in-game rarity colours: Tier 1 grey, 2 green, 3 blue, 4 purple, 5 orange.
   Iconic items get a gold star.
-- **Filters**: value lists for short columns (TIER, TAG, TYPE…), group, duplicate and edit state,
-  and rules (`contains`, `equals`, `starts with`, `matches regex`, `is empty`…). All must match.
+- **Filters**: value lists for short columns (TIER, TAG, NOTES…), Store, Custom tags; Advanced has group,
+  duplicate and edit state, and rules (`contains`, `equals`, `starts with`, `matches regex`, `is empty`…). All must match.
   Filters are kept per sheet.
 - **Search syntax**: `word`, `-word`, `"two words"`, `column:value` (column name prefix,
   for example `tier:5`, `tag:2.0`), `id:` (TweakDB ID), `name:`, `cmd:`, and `-tag:patch` to exclude.
-- **Hide iconic / Only iconic** toggles in the toolbar hide iconic items or show only them (applies to all sheets).
-- **Stores** page (header switch Items / Stores): **New store** asks for a name, an optional
+- **Display → Iconic items**: All, Hide or Only; hides iconic items or show only them (applies to all sheets).
+- **Stores** page (sidebar → Stores): **New store** asks for a name, an optional
   description and the network (PublicNet or Blackwall). The item category is not typed in:
   it is made from the items in the store (sheet / sub-category with counts; "Mixed" when
   the items come from more than one sheet). Edit, delete (items stay in the table) and
   **Show items**: opens the Items table on the sheet with most of the store's items, with only
-  the Store filter (other filters of that sheet, the search, the category tab and the iconic toggle
+  the Store filter (other filters of that sheet, the search, the category and the iconic option
   are reset). A toast lists store items still out of view (hidden, duplicates, other sheets).
 - **Store column**: a dropdown in each row puts the item in one store or takes it out.
   Bulk bar → Edit… → **Store…** does the same for all selected items, or creates a new store with them.
-  Filters → Store shows items of one store, of any store or with no store.
-  The **Hide items in a store** toggle hides items that already have a store (what is left to sort).
+  The Store filter shows items of one store, of any store or with no store.
+  **Display → Hide items in a store** hides items that already have a store (what is left to sort).
   It is not applied while the Store filter is set to a store or to "In any store".
 - **CUSTOM TAGS column**: a multi-select like in Notion. Click the cell, type to search,
   Enter to add the tag or create a new one, Backspace removes the last tag, ↑/↓ move.
   The ⋯ button on a tag renames it, changes its colour or deletes it (from all items).
   Bulk bar → Edit… → **Custom tags…** adds or removes tags on all selected items (a dash = some of them have it).
-  Filters → Custom tags shows items with any of the chosen tags, or with no tags.
+  The Custom tags filter shows items with any of the chosen tags, or with no tags.
 - **Columns** menu: show or hide columns (per sheet; COMMAND is hidden by default), reset widths.
   Drag the right edge of a column header to resize it. Widths are kept per sheet.
 - Keys: `/` search, `Esc` clear selection, `⌘Z` undo.

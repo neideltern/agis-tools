@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Globe, ListFilter, Pencil, Plus, ShieldAlert, Store as StoreIcon, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -136,19 +137,28 @@ export function StoresPage(p: PageProps) {
   const editing = dialog?.id ? p.state.stores[dialog.id] : undefined
 
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
+    <div>
       <div className="mb-4 flex items-center gap-3">
-        <h2 className="text-lg font-semibold">Stores</h2>
-        <span className="text-sm text-muted-foreground">{stores.length} store{stores.length === 1 ? '' : 's'}</span>
-        <Button className="ml-auto" onClick={() => setDialog({ id: null })}><Plus />New store</Button>
+        <div className="grid">
+          <h1 className="text-base font-semibold">Stores</h1>
+          <p className="text-sm text-muted-foreground">
+            {stores.length} store{stores.length === 1 ? '' : 's'} · assign items in the table (Store column or Edit… in the bulk bar)
+          </p>
+        </div>
+        {stores.length > 0 && <Button size="sm" className="ml-auto" onClick={() => setDialog({ id: null })}><Plus />New store</Button>}
       </div>
 
       {!stores.length ? (
-        <div className="grid place-items-center gap-3 rounded-lg border border-dashed p-16 text-center text-muted-foreground">
-          <StoreIcon className="size-8" />
-          <p>No stores yet. Create one, then assign items in the Items table.</p>
-          <Button variant="outline" onClick={() => setDialog({ id: null })}><Plus />New store</Button>
-        </div>
+        <Empty className="border border-dashed">
+          <EmptyHeader>
+            <EmptyMedia variant="icon"><StoreIcon /></EmptyMedia>
+            <EmptyTitle>No stores yet</EmptyTitle>
+            <EmptyDescription>Create a store, then assign items to it in the Items table.</EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <Button size="sm" onClick={() => setDialog({ id: null })}><Plus />New store</Button>
+          </EmptyContent>
+        </Empty>
       ) : (
         <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(340px,1fr))]">
           {stores.map(({ value: id }) => {
@@ -165,7 +175,7 @@ export function StoresPage(p: PageProps) {
                   <NetworkBadge network={s.network} />
                 </div>
                 {s.description && <p className="line-clamp-3 text-sm text-muted-foreground">{s.description}</p>}
-                <CategoryList categories={cats} />
+                {cats.length > 1 && <CategoryList categories={cats} />}
                 <div className="mt-auto flex items-center gap-1">
                   <span className="mr-auto text-sm tabular-nums">{ids.length} item{ids.length === 1 ? '' : 's'}</span>
                   <Button variant="ghost" size="sm" disabled={!ids.length}
