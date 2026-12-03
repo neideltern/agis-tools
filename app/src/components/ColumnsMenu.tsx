@@ -21,7 +21,7 @@ export function ColumnsMenu({ sheet, prefs, setPrefs }: {
 
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" className="text-muted-foreground" />}>
         <Settings2 />Columns
         <span className="text-xs text-muted-foreground tabular-nums">{shown}/{cols.length}</span>
       </DropdownMenuTrigger>

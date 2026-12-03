@@ -8,7 +8,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Separator } from '@/components/ui/separator'
 import { TagChip } from '@/components/Tags'
 import { TierBadge } from '@/components/Tier'
 import { facetColumns, filterColumns, RULE_OPS, tierOf, type FilterColumn } from '@/lib/filters'
@@ -37,19 +36,18 @@ export function FacetFilter({ title, options, selected, onChange, multiple = tru
   }
   return (
     <Popover>
-      <PopoverTrigger render={<Button variant="outline" size="sm" className="border-dashed" title={chosen.map((o) => o.label).join(', ') || undefined} />}>
+      <PopoverTrigger render={<Button variant="secondary" className={cn(!chosen.length && 'text-muted-foreground')} title={chosen.map((o) => o.label).join(', ') || undefined} />}>
         <PlusCircle />
         {title}
         {chosen.length > 0 && (
           <>
-            <Separator orientation="vertical" className="mx-0.5 h-4" />
             {/* narrow screens: a count; wide screens: the values (up to 2) */}
-            <Badge variant="secondary" className="rounded-sm px-1 font-normal tabular-nums 2xl:hidden">{chosen.length}</Badge>
+            <Badge variant="secondary" className="rounded-sm bg-background px-1 font-normal tabular-nums 2xl:hidden">{chosen.length}</Badge>
             <span className="hidden gap-1 2xl:flex">
               {chosen.length > 2
-                ? <Badge variant="secondary" className="rounded-sm px-1 font-normal">{chosen.length} selected</Badge>
+                ? <Badge variant="secondary" className="rounded-sm bg-background px-1 font-normal">{chosen.length} selected</Badge>
                 : chosen.map((o) => (
-                  <Badge key={o.value} variant="secondary" className="max-w-32 rounded-sm px-1 font-normal">
+                  <Badge key={o.value} variant="secondary" className="max-w-32 rounded-sm bg-background px-1 font-normal">
                     <span className="truncate">{o.label}</span>
                   </Badge>
                 ))}
@@ -188,7 +186,7 @@ export function FilterBar({ sheet, items, filters, onChange, stores, tags, tagsO
         onChange={(v) => onChange({ ...filters, tags: v })} />
       <AdvancedFilters sheet={sheet} filters={filters} onChange={onChange} />
       {dirty && (
-        <Button variant="ghost" size="sm" onClick={() => onChange(EMPTY_FILTERS)}>Reset<X /></Button>
+        <Button variant="ghost" className="text-muted-foreground" onClick={() => onChange(EMPTY_FILTERS)}>Reset<X /></Button>
       )}
     </>
   )
@@ -222,9 +220,9 @@ function AdvancedFilters({ sheet, filters, onChange }: { sheet: Sheet; filters: 
   })
   return (
     <Popover>
-      <PopoverTrigger render={<Button variant="outline" size="sm" className="border-dashed" />}>
+      <PopoverTrigger render={<Button variant="secondary" className={cn(!n && 'text-muted-foreground')} />}>
         <SlidersHorizontal />Advanced
-        {n > 0 && <Badge variant="secondary" className="rounded-sm px-1 font-normal tabular-nums">{n}</Badge>}
+        {n > 0 && <Badge variant="secondary" className="rounded-sm bg-background px-1 font-normal tabular-nums">{n}</Badge>}
       </PopoverTrigger>
       <PopoverContent align="start" className="w-[min(560px,calc(100vw-2rem))] gap-0 p-0">
         <div className="grid gap-4 p-3">
@@ -248,7 +246,7 @@ function AdvancedFilters({ sheet, filters, onChange }: { sheet: Sheet; filters: 
               <RuleRow key={r.id} rule={r} cols={cols} onChange={(p) => setRule(r.id, p)}
                 onRemove={() => onChange({ ...filters, rules: filters.rules.filter((x) => x.id !== r.id) })} />
             ))}
-            <Button variant="outline" size="sm" className="w-fit" onClick={addRule}><Plus />Add rule</Button>
+            <Button variant="secondary" size="sm" className="w-fit" onClick={addRule}><Plus />Add rule</Button>
           </div>
         </div>
         <div className="border-t bg-muted/40 px-3 py-2.5 text-xs leading-relaxed text-muted-foreground">

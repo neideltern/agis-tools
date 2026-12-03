@@ -17,7 +17,7 @@ export function DisplayMenu({ prefs, setPrefs, storePaused }: {
     + (prefs.hideStored ? 1 : 0)
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" className="text-muted-foreground" />}>
         <Eye />Display
         {n > 0 && <Badge variant="secondary" className="rounded-sm px-1 font-normal tabular-nums">{n}</Badge>}
       </DropdownMenuTrigger>

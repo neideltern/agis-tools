@@ -32,7 +32,7 @@ interface Props {
  */
 export function AppSidebar(p: Props) {
   return (
-    <Sidebar collapsible="icon">
+    <Sidebar variant="inset" collapsible="icon">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -86,7 +86,7 @@ export function AppSidebar(p: Props) {
                 {[{ key: '*', label: 'All items', n: c?.total ?? 0 },
                   ...sh.categories.map((cat) => ({ key: cat, label: titleCase(cat), n: c?.byCat.get(cat) ?? 0 }))].map((x) => (
                   <SidebarMenuItem key={x.key}>
-                    <SidebarMenuButton size="sm" isActive={p.cat === x.key} onClick={() => p.onCat(x.key)} title={x.label}
+                    <SidebarMenuButton isActive={p.cat === x.key} onClick={() => p.onCat(x.key)} title={x.label}
                       className={x.n ? '' : 'opacity-50'}>
                       <span className="truncate">{x.label}</span>
                     </SidebarMenuButton>

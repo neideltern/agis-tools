@@ -14,7 +14,7 @@ import { TierBadge, TierDot } from '@/components/Tier'
 import type { CurationState, Item, Sheet, SortState } from '@/lib/types'
 import { cn } from '@/lib/utils'
 
-const ROW_H = 34
+const ROW_H = 40
 
 type StoreOpts = ReturnType<typeof storeOptions>
 
@@ -97,16 +97,16 @@ export function ItemTable(p: Props) {
   }
 
   return (
-    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto rounded-lg border bg-card pb-20">
+    <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto pb-20">
       {/* the last column takes the free space when the table is narrower than the view */}
-      <table className="table-fixed border-separate border-spacing-0 text-sm" style={{ width: total, minWidth: '100%' }}>
+      <table className="item-table table-fixed border-separate border-spacing-0 text-sm" style={{ width: total, minWidth: '100%' }}>
         <colgroup>
-          <col style={{ width: 40 }} />
+          <col style={{ width: 48 }} />
           {p.columns.map((c, i) => <col key={c.key} style={i === p.columns.length - 1 ? undefined : { width: widthOf(i) }} />)}
         </colgroup>
-        <thead className="sticky top-0 z-10 bg-card">
+        <thead className="sticky top-0 z-10 bg-muted">
           <tr>
-            <th className="border-b px-3 py-2 text-left">
+            <th className="h-10 border-b pr-2 pl-4 text-left">
               <Checkbox
                 checked={allSel}
                 indeterminate={visSel > 0 && !allSel}
@@ -118,7 +118,7 @@ export function ItemTable(p: Props) {
               <th
                 key={c.key}
                 onClick={() => { if (!resized.current) p.onSort(c.key) }}
-                className="group/th relative cursor-pointer truncate border-b px-2 py-2 text-left text-xs font-medium text-muted-foreground select-none hover:text-foreground"
+                className="group/th relative h-10 cursor-pointer truncate border-b px-3 text-left text-xs font-medium text-muted-foreground select-none hover:text-foreground"
               >
                 {c.label}
                 {p.sort?.key === c.key && <span className="ml-1">{p.sort.dir > 0 ? '↑' : '↓'}</span>}
@@ -130,7 +130,7 @@ export function ItemTable(p: Props) {
                   onPointerDown={(e) => startResize(e, c.key, widthOf(i))}
                   onClick={(e) => e.stopPropagation()}
                   className={cn(
-                    'absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize after:absolute after:top-1.5 after:bottom-1.5 after:left-1/2 after:w-px after:bg-border group-hover/th:after:bg-foreground/30 hover:after:w-0.5 hover:after:bg-primary',
+                    'absolute top-0 -right-1 z-10 h-full w-2 cursor-col-resize after:absolute after:inset-y-0 after:left-1/2 after:w-0.5 after:-translate-x-1/2 hover:after:bg-primary',
                     drag?.key === c.key && 'after:w-0.5 after:bg-primary',
                   )}
                 />
@@ -145,11 +145,11 @@ export function ItemTable(p: Props) {
             if (row.type === 'group') {
               const all = row.memberIds.every((id) => p.selected.has(id))
               return (
-                <tr key={'g' + row.gid} style={{ height: ROW_H }} className="bg-muted/40">
-                  <td className="border-b border-l-[3px] border-l-indigo-400 px-3">
+                <tr key={'g' + row.gid} data-group style={{ height: ROW_H }} className="bg-muted/60">
+                  <td className="border-b pr-2 pl-4">
                     <Checkbox checked={all} onCheckedChange={(on) => p.onSelectMany(row.memberIds, !!on)} aria-label="Select group" />
                   </td>
-                  <td colSpan={colSpan - 1} className="border-b px-2">
+                  <td colSpan={colSpan - 1} className="border-b px-3">
                     <div className="flex items-center gap-2">
                       <button className="text-muted-foreground hover:text-foreground" onClick={() => p.onGroupToggle(row.gid)} aria-label={row.collapsed ? 'Expand group' : 'Collapse group'}>
                         {row.collapsed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
@@ -244,7 +244,7 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
       style={{ height: ROW_H }}
       className={cn(
         'group/row cursor-pointer',
-        r.selected ? 'bg-muted' : dupOf ? 'bg-destructive/5 hover:bg-destructive/10' : 'hover:bg-muted/50',
+        r.selected ? 'bg-muted' : dupOf ? 'bg-destructive/5 hover:bg-destructive/10' : r.inGroup ? 'bg-muted/25 hover:bg-muted/50' : 'hover:bg-muted/50',
       )}
       onMouseDown={(e) => { if (e.shiftKey) e.preventDefault() }}
       onClick={(e) => {
@@ -254,24 +254,24 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
         r.onRowClick(it.id, e.shiftKey)
       }}
     >
-      <td className={cn('border-b px-3', r.inGroup && 'border-l-[3px] border-l-indigo-400')}>
+      <td className="border-b pr-2 pl-4">
         <Checkbox checked={r.selected} className="pointer-events-none" tabIndex={-1} aria-label="Select" />
       </td>
       {r.columns.map((c) => {
-        if (c.kind === 'status') return <td key={c.key} className="border-b px-2" data-no-row><Status {...r} /></td>
+        if (c.kind === 'status') return <td key={c.key} className="border-b px-3" data-no-row><Status {...r} /></td>
         if (c.kind === 'tags') {
           return (
-            <td key={c.key} className="border-b px-1" data-no-row>
+            <td key={c.key} className="border-b px-1.5" data-no-row>
               <TagCell tags={st.tags ?? {}} value={st.tagsOf?.[it.id] ?? []} actions={r.tagActions([it.id])} dimmed={dimmed} />
             </td>
           )
         }
         if (c.kind === 'store') {
           return (
-            <td key={c.key} className={cn('border-b px-1', dimmed && 'opacity-50')} data-no-row>
+            <td key={c.key} className={cn('border-b px-1.5', dimmed && 'opacity-50')} data-no-row>
               <StoreSelect value={st.storeOf?.[it.id]} stores={r.stores} onChange={(sid) => r.onStore(it.id, sid)}
                 className={cn(
-                  'h-7 border-transparent bg-transparent shadow-none hover:border-input dark:bg-transparent dark:hover:bg-input/30',
+                  'h-8 border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted',
                   '[&>svg]:opacity-0 group-hover/row:[&>svg]:opacity-100 aria-expanded:[&>svg]:opacity-100',
                   !st.storeOf?.[it.id] && 'text-muted-foreground/60',
                 )} />
@@ -284,7 +284,7 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
 
         if (col && r.editingColumn === col) {
           return (
-            <td key={c.key} className="border-b px-1" data-no-row>
+            <td key={c.key} className="border-b px-1.5" data-no-row>
               <CellEditor value={it.cells[col] ?? ''} edited={edited} onEnd={r.onEndEdit} />
             </td>
           )
@@ -303,7 +303,7 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
         if (c.kind === 'tier') {
           return (
             <td key={c.key} title={title} onDoubleClick={onDoubleClick}
-              className={cn('relative truncate border-b px-2', dimmed && 'opacity-50', edited && 'bg-amber-500/10')}>
+              className={cn('relative truncate border-b px-3', dimmed && 'opacity-50', edited && 'bg-amber-500/10')}>
               <TierBadge value={val} tier={tier} />{editMark}
             </td>
           )
@@ -314,10 +314,10 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
             title={title}
             onDoubleClick={onDoubleClick}
             className={cn(
-              'relative truncate border-b px-2',
+              'relative truncate border-b px-3',
               c.kind === 'num' && 'text-muted-foreground tabular-nums',
               c.kind === 'name' && 'font-medium',
-              c.kind === 'name' && (r.inGroup || r.underMain) && 'pl-6',
+              c.kind === 'name' && (r.inGroup || r.underMain) && 'pl-7',
               (c.kind === 'tid' || c.kind === 'cmd') && 'font-mono text-xs',
               c.kind === 'cmd' && 'text-muted-foreground',
               dimmed && c.kind !== 'num' && 'opacity-50',
@@ -358,7 +358,7 @@ function CellEditor({ value, edited, onEnd }: { value: string; edited: boolean; 
           if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); end(undefined) }
         }}
         onBlur={() => end(text)}
-        className="h-7 w-full min-w-0 rounded-md border border-ring bg-background px-1.5 text-sm outline-none ring-3 ring-ring/30"
+        className="h-8 w-full min-w-0 rounded-md border border-ring bg-background px-1.5 text-sm outline-none ring-3 ring-ring/30"
       />
       {edited && (
         <button

@@ -16,7 +16,6 @@ import { Button } from '@/components/ui/button'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/components/ui/input-group'
 import { Kbd } from '@/components/ui/kbd'
-import { Separator } from '@/components/ui/separator'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
@@ -341,9 +340,8 @@ export default function App() {
           footer={<SaveIndicator status={cur.status} />}
         />
         <SidebarInset className="min-w-0 overflow-hidden">
-          <header className="flex h-12 shrink-0 items-center gap-2 border-b px-3">
-            <SidebarTrigger className="-ml-1" />
-            <Separator orientation="vertical" className="mr-1 h-4" />
+          <header className="flex h-14 shrink-0 items-center gap-2 px-4">
+            <SidebarTrigger className="-ml-1.5 text-muted-foreground" />
             <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-1.5 text-sm">
               <span className="truncate text-muted-foreground">{crumbs[0]}</span>
               <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
@@ -366,7 +364,7 @@ export default function App() {
           </header>
 
           {page === 'stores' ? (
-            <div className="min-h-0 flex-1 overflow-auto p-4">
+            <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
           <StoresPage
             state={state}
             index={index}
@@ -384,11 +382,11 @@ export default function App() {
           />
             </div>
           ) : (
-            <div className="relative flex min-h-0 flex-1 flex-col gap-3 p-3 pb-0">
+            <div className="relative flex min-h-0 flex-1 flex-col">
               {/* toolbar: search, filters | display, columns */}
-              <div className="flex items-start gap-2">
-                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-                <InputGroup className="h-8 w-52 2xl:w-72">
+              <div className="flex items-start gap-3 px-4 pb-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                <InputGroup className="mr-1.5 h-8 w-56 border-transparent bg-muted has-[[data-slot=input-group-control]:focus-visible]:bg-background dark:bg-muted 2xl:w-72">
                   <InputGroupAddon><Search /></InputGroupAddon>
                   <InputGroupInput
                     ref={searchRef}
@@ -406,7 +404,7 @@ export default function App() {
                 <FilterBar sheet={sheet} items={catItems} filters={filters} onChange={setFilters}
                   stores={state.stores ?? {}} tags={state.tags ?? {}} tagsOf={state.tagsOf ?? {}} storeOf={state.storeOf ?? {}} />
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex shrink-0 items-center gap-1">
                   <DisplayMenu prefs={prefs} setPrefs={setPrefs} storePaused={!!prefs.hideStored && !hideStoredActive(prefs, filters)} />
                   <ColumnsMenu sheet={sheet} prefs={prefs} setPrefs={setPrefs} />
                 </div>
@@ -458,9 +456,8 @@ export default function App() {
                 }
               />
 
-              <footer className="flex h-9 shrink-0 items-center gap-3 text-xs text-muted-foreground tabular-nums">
+              <footer className="flex h-10 shrink-0 items-center gap-4 bg-muted/40 px-4 text-xs text-muted-foreground tabular-nums">
                 <span><span className="font-medium text-foreground">{view.order.length}</span> shown</span>
-                <Separator orientation="vertical" className="h-3" />
                 <span>{view.stats.active} active</span>
                 <span>{view.stats.hidden} hidden</span>
                 <span>{plural(view.stats.dups, 'duplicate')}</span>
@@ -588,7 +585,7 @@ export default function App() {
         categories={dialog?.kind === 'newStore' ? storeCategories(dialog.ids, index) : []}
         onSubmit={(d) => { if (dialog?.kind === 'newStore') createStore(d, dialog.ids) }}
       />
-      <Toaster position="bottom-right" />
+      <Toaster position="top-right" offset={{ top: 64, right: 24 }} />
     </TooltipProvider>
   )
 }

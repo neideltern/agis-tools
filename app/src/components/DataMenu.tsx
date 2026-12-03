@@ -74,7 +74,7 @@ export function DataMenu({ source, state, tweakIdOf, onReplace }: Props) {
   return (
     <>
       <DropdownMenu>
-        <DropdownMenuTrigger render={<Button variant="outline" size="sm" />}>
+        <DropdownMenuTrigger render={<Button variant="ghost" className="text-muted-foreground" />}>
           <Database />Data<ChevronDown />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-72">

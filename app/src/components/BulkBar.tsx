@@ -4,7 +4,6 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel,
   DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Separator } from '@/components/ui/separator'
 import { cn, titleCase } from '@/lib/utils'
 
 export interface BulkFlags {
@@ -38,7 +37,7 @@ interface Props extends BulkFlags {
 export function BulkBar(p: Props) {
   if (!p.count) return null
   return (
-    <div className="absolute bottom-12 left-1/2 z-40 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-0.5 rounded-xl border bg-popover p-1.5 whitespace-nowrap text-popover-foreground shadow-xl">
+    <div className="absolute bottom-14 left-1/2 z-40 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-0.5 rounded-xl bg-popover p-1.5 whitespace-nowrap text-popover-foreground shadow-[0_8px_30px_rgb(0_0_0/0.18)] dark:bg-[oklch(0.29_0.006_270)] dark:shadow-[0_8px_30px_rgb(0_0_0/0.6)]">
       <span className="pl-2 text-sm font-semibold tabular-nums">{p.count} selected</span>
       <Button variant="ghost" size="icon-sm" onClick={p.onClear} title="Clear selection (Esc)" aria-label="Clear selection"><X /></Button>
       <Sep />
@@ -74,7 +73,7 @@ export function BulkBar(p: Props) {
 }
 
 function Sep() {
-  return <Separator orientation="vertical" className="mx-1 h-5" />
+  return <span aria-hidden className="w-2 shrink-0" />
 }
 
 function Action({ icon: Icon, label, secondary, disabled, onClick }: {

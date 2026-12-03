@@ -107,10 +107,10 @@ function StoreForm(p: StoreDialogProps) {
 
 function CategoryList({ categories }: { categories: StoreCategory[] }) {
   if (!categories.length) {
-    return <div className="rounded-md border border-dashed px-3 py-2 text-sm text-muted-foreground">No items yet</div>
+    return <div className="rounded-md bg-muted/60 px-3 py-2 text-sm text-muted-foreground">No items yet</div>
   }
   return (
-    <div className="flex flex-wrap gap-1 rounded-md border bg-muted/40 px-2 py-1.5">
+    <div className="flex flex-wrap gap-1 rounded-md bg-background/70 px-2 py-1.5">
       {categories.map((c) => (
         <Badge key={c.sheet + c.category} variant="secondary">{c.sheet} / {c.category} · {c.count}</Badge>
       ))}
@@ -138,18 +138,18 @@ export function StoresPage(p: PageProps) {
 
   return (
     <div>
-      <div className="mb-4 flex items-center gap-3">
+      <div className="mb-6 flex items-center gap-3">
         <div className="grid">
-          <h1 className="text-base font-semibold">Stores</h1>
+          <h1 className="text-lg font-semibold">Stores</h1>
           <p className="text-sm text-muted-foreground">
             {stores.length} store{stores.length === 1 ? '' : 's'} · assign items in the table (Store column or Edit… in the bulk bar)
           </p>
         </div>
-        {stores.length > 0 && <Button size="sm" className="ml-auto" onClick={() => setDialog({ id: null })}><Plus />New store</Button>}
+        {stores.length > 0 && <Button className="ml-auto" onClick={() => setDialog({ id: null })}><Plus />New store</Button>}
       </div>
 
       {!stores.length ? (
-        <Empty className="border border-dashed">
+        <Empty className="bg-muted/50 py-16">
           <EmptyHeader>
             <EmptyMedia variant="icon"><StoreIcon /></EmptyMedia>
             <EmptyTitle>No stores yet</EmptyTitle>
@@ -160,13 +160,13 @@ export function StoresPage(p: PageProps) {
           </EmptyContent>
         </Empty>
       ) : (
-        <div className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(340px,1fr))]">
+        <div className="grid gap-4 [grid-template-columns:repeat(auto-fill,minmax(340px,1fr))]">
           {stores.map(({ value: id }) => {
             const s = p.state.stores[id]
             const ids = members.get(id) ?? []
             const cats = storeCategories(ids, p.index)
             return (
-              <div key={id} className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+              <div key={id} className="flex flex-col gap-3 rounded-xl bg-muted/50 p-5 transition-colors hover:bg-muted/80">
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{s.name}</div>
@@ -282,7 +282,7 @@ function StoreAssignForm({ onOpenChange, count, stores, current, state, index, o
         <Input autoFocus placeholder="Search stores…" value={query} onChange={(e) => setQuery(e.target.value)} />
       )}
       {stores.length ? (
-        <div role="listbox" aria-label="Stores" className="max-h-[50vh] overflow-auto rounded-lg border p-1">
+        <div role="listbox" aria-label="Stores" className="max-h-[50vh] overflow-auto rounded-lg bg-muted/50 p-1">
           {shown.map((s) => {
             const ids = members.get(s.value) ?? []
             const on = value === s.value
