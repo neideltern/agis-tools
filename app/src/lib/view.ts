@@ -1,5 +1,5 @@
 import { nameOf, type Index } from './curation'
-import { makeMatcher, parseQuery } from './filters'
+import { makeMatcher, parseQuery, tierOf } from './filters'
 import { EMPTY_FILTERS, type CurationState, type Item, type Sheet, type UiPrefs } from './types'
 
 export interface Column {
@@ -51,7 +51,11 @@ export function buildView(
   const filters = prefs.filters[sh.name] ?? EMPTY_FILTERS
   const match = makeMatcher(sh, filters, parseQuery(query, sh), st, idx)
   const inCat = sh.items.filter((it) => cur === '*' || it.category === cur)
-  let items = inCat.filter(match)
+  const iconic = prefs.iconic ?? 'all'
+  let items = inCat.filter((it) => {
+    if (iconic !== 'all' && !!tierOf(it)?.iconic !== (iconic === 'only')) return false
+    return match(it)
+  })
   if (prefs.sort) {
     const { key, dir } = prefs.sort
     const vals = new Map(items.map((it) => [it.id, cellValue(it, key, sh, st, idx)]))

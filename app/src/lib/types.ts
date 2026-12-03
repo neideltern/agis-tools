@@ -80,6 +80,7 @@ export interface UiPrefs {
   showHidden: boolean
   showDups: boolean
   showCommand: boolean
+  iconic: 'all' | 'hide' | 'only' // iconic items: show all, hide them, or show only them
   sort: SortState
   collapsed: Record<string, 1>
   filters: Record<string, Filters> // per sheet

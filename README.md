@@ -75,6 +75,7 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
   Filters are kept per sheet.
 - **Search syntax**: `word`, `-word`, `"two words"`, `column:value` (column name prefix,
   for example `tier:5`, `tag:2.0`), `id:` (TweakDB ID), `name:`, `cmd:`, and `-tag:patch` to exclude.
+- **Hide iconic / Only iconic** toggles in the toolbar hide iconic items or show only them (applies to all sheets).
 - Keys: `/` search, `Esc` clear selection, `⌘Z` undo.
 
 If a new .xlsx version moves rows, the `SHEET:row` ids change. Export the changes

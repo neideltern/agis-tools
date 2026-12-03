@@ -264,6 +264,14 @@ export default function App() {
             <FiltersPanel sheet={sheet} items={catItems} filters={filters} onChange={setFilters} />
             <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showHidden" label="Show hidden" />
             <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showDups" label="Show duplicates" />
+            <Label className="cursor-pointer font-normal text-muted-foreground" title="Hide items marked ICONIC">
+              <Checkbox checked={prefs.iconic === 'hide'} onCheckedChange={(on) => setPrefs({ iconic: on ? 'hide' : 'all' })} />
+              Hide iconic
+            </Label>
+            <Label className="cursor-pointer font-normal text-muted-foreground" title="Show only items marked ICONIC">
+              <Checkbox checked={prefs.iconic === 'only'} onCheckedChange={(on) => setPrefs({ iconic: on ? 'only' : 'all' })} />
+              Only iconic
+            </Label>
             <PrefCheck prefs={prefs} setPrefs={setPrefs} k="showCommand" label="COMMAND column" />
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
               {view.order.length} shown · {view.stats.active} active · {view.stats.hidden} hidden · {view.stats.dups} duplicates · {plural(view.stats.groups, 'group')}
