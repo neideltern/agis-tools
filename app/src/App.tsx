@@ -61,6 +61,19 @@ export default function App() {
 
   const clearSel = useCallback(() => { setSelected(new Set()); lastClicked.current = null }, [])
 
+  // keep the selection to items on screen: anything a filter, a toggle or a tab change hides is dropped,
+  // so bulk actions never touch items the user cannot see (members of a collapsed group stay selectable)
+  useEffect(() => {
+    if (!view) return
+    const onScreen = new Set(view.order)
+    for (const r of view.rows) if (r.type === 'group' && r.collapsed) r.memberIds.forEach((id) => onScreen.add(id))
+    setSelected((prev) => {
+      if ([...prev].every((id) => onScreen.has(id))) return prev
+      return new Set([...prev].filter((id) => onScreen.has(id)))
+    })
+    if (lastClicked.current && !onScreen.has(lastClicked.current)) lastClicked.current = null
+  }, [view])
+
   /* ---------- selection ---------- */
   const onRowClick = useCallback((id: string, shift: boolean) => {
     // read before the update: the updater runs later, after lastClicked changes
