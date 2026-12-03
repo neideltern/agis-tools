@@ -106,6 +106,7 @@ export interface UiPrefs {
   showHidden: boolean
   showDups: boolean
   iconic: 'all' | 'hide' | 'only' // iconic items: show all, hide them, or show only them
+  hideStored: boolean // hide items that are already in a store
   sort: SortState
   expandedGroups: Record<string, 1> // groups are collapsed unless listed here
   filters: Record<string, Filters> // per sheet

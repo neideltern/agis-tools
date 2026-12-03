@@ -153,6 +153,7 @@ interface BulkEditProps {
   onOpenChange: (open: boolean) => void
   count: number
   columns: string[]
+  column?: string // column picked in the Edit menu
   valuesOf: (column: string) => string[] // current values in the sheet, for suggestions
   onSubmit: (column: string, value: string | null) => void // null: back to the source value
 }
@@ -168,7 +169,7 @@ export function BulkEditDialog(p: BulkEditProps) {
 }
 
 function BulkEditForm(p: BulkEditProps) {
-  const [column, setColumn] = useState(p.columns.find((c) => /TIER/.test(c)) ?? p.columns[0])
+  const [column, setColumn] = useState(p.column ?? p.columns.find((c) => /TIER/.test(c)) ?? p.columns[0])
   const [value, setValue] = useState('')
   const items = p.columns.map((c) => ({ value: c, label: c }))
   const close = () => p.onOpenChange(false)
@@ -192,7 +193,7 @@ function BulkEditForm(p: BulkEditProps) {
       </div>
       <div className="grid gap-2">
         <Label htmlFor="bulk-value">New value</Label>
-        <Input id="bulk-value" list="bulk-values" autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
+        <Input id="bulk-value" list="bulk-values" autoFocus key={column} value={value} onChange={(e) => setValue(e.target.value)} />
         <datalist id="bulk-values">{p.valuesOf(column).map((v) => <option key={v} value={v} />)}</datalist>
       </div>
       <DialogFooter>

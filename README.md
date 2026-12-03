@@ -65,13 +65,15 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
 - Tabs = sheets (WEAPONS, MODS, CYBERWARE, CLOTHES, CRAFTING, VEHICLES, MISC, PROGRESS).
   Sub-tabs = the TYPE / SLOT / CATEGORY column of the sheet.
 - Click a row to select it, Shift+click to select a range, header checkbox = all visible.
-- Bulk bar: Hide / Restore, Group… / Leave group, Duplicates… / Not a duplicate.
+- Bulk bar: × (clear selection), Hide / Restore, Group… / Leave group, Duplicates… / Not a duplicate,
+  and **Edit…**: Store…, Custom tags… or any field of the sheet.
+  On narrow screens the bar keeps one row and shows icons only (hover for the name).
   Groups are collapsed by default; click the arrow to expand one.
   Each action shows a toast with Undo.
 - **Edit fields**: double-click a cell, then Enter to save or Esc to cancel. The ↺ button in the
   editor returns the source value. Every column can be edited except TWEAKDB ID and COMMAND
   (COMMAND holds the TweakDB ID). Editing the category column moves the item to that sub-tab.
-  "Edit field…" in the bulk bar sets one column on all selected items.
+  Bulk bar → Edit… → a field sets that column on all selected items.
   Edited cells have an amber tint and a corner mark; the tooltip shows the source value.
   The STATUS column shows an "edited" badge with the list of changes.
 - Tiers use the in-game rarity colours: Tier 1 grey, 2 green, 3 blue, 4 purple, 5 orange.
@@ -88,12 +90,13 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
   the items come from more than one sheet). Edit, delete (items stay in the table) and
   **Show items** (opens the Items table filtered by that store).
 - **Store column**: a dropdown in each row puts the item in one store or takes it out.
-  Bulk bar → **Store…** does the same for all selected items, or creates a new store with them.
+  Bulk bar → Edit… → **Store…** does the same for all selected items, or creates a new store with them.
   Filters → Store shows items of one store, of any store or with no store.
+  The **Hide items in a store** toggle hides items that already have a store (what is left to sort).
 - **CUSTOM TAGS column**: a multi-select like in Notion. Click the cell, type to search,
   Enter to add the tag or create a new one, Backspace removes the last tag, ↑/↓ move.
   The ⋯ button on a tag renames it, changes its colour or deletes it (from all items).
-  Bulk bar → **Tags…** adds or removes tags on all selected items (a dash = some of them have it).
+  Bulk bar → Edit… → **Custom tags…** adds or removes tags on all selected items (a dash = some of them have it).
   Filters → Custom tags shows items with any of the chosen tags, or with no tags.
 - **Columns** menu: show or hide columns (per sheet; COMMAND is hidden by default), reset widths.
   Drag the right edge of a column header to resize it. Widths are kept per sheet.

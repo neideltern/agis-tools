@@ -1,9 +1,9 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { LayoutList, Search, Store as StoreIcon, Tags, Undo2 } from 'lucide-react'
+import { LayoutList, Search, Store as StoreIcon, Undo2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { BulkBar } from '@/components/BulkBar'
 import { ColumnsMenu } from '@/components/ColumnsMenu'
-import { BulkTags, pickColor, type TagActions } from '@/components/Tags'
+import { BulkTagsDialog, pickColor, type TagActions } from '@/components/Tags'
 import { StoreAssignDialog, StoreDialog, storeOptions, StoresPage, type StoreDraft } from '@/components/Stores'
 import { DataMenu } from '@/components/DataMenu'
 import { BulkEditDialog, DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
@@ -27,7 +27,8 @@ type DialogState =
   | { kind: 'group'; ids: string[]; involved: string[]; defaultName: string }
   | { kind: 'rename'; gid: string }
   | { kind: 'dup'; ids: string[]; defaultMain: string }
-  | { kind: 'edit'; ids: string[] }
+  | { kind: 'edit'; ids: string[]; column?: string }
+  | { kind: 'tags'; ids: string[] }
   | { kind: 'store'; ids: string[] }
   | { kind: 'newStore'; ids: string[] } // create a store, then assign these items
   | null
@@ -367,6 +368,10 @@ export default function App() {
               <Checkbox checked={prefs.iconic === 'only'} onCheckedChange={(on) => setPrefs({ iconic: on ? 'only' : 'all' })} />
               Only iconic
             </Label>
+            <Label className="cursor-pointer font-normal text-muted-foreground" title="Hide items that are already in a store">
+              <Checkbox checked={!!prefs.hideStored} onCheckedChange={(on) => setPrefs({ hideStored: !!on })} />
+              Hide items in a store
+            </Label>
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
               {view.order.length} shown · {view.stats.active} active · {view.stats.hidden} hidden · {view.stats.dups} duplicates · {plural(view.stats.groups, 'group')}
             </span>
@@ -421,17 +426,10 @@ export default function App() {
         onUngroup={ungroupSelected}
         onDup={openDup}
         onUndup={undupSelected}
-        onEdit={() => setDialog({ kind: 'edit', ids })}
+        columns={editableColumns(sheet)}
+        onEditColumn={(column) => setDialog({ kind: 'edit', ids, column })}
         onStore={() => setDialog({ kind: 'store', ids })}
-        tagsButton={(() => {
-          const own = ids.map((id) => state.tagsOf?.[id] ?? [])
-          const any = [...new Set(own.flat())]
-          const all = any.filter((t) => own.every((o) => o.includes(t)))
-          return (
-            <BulkTags trigger={<Button variant="ghost" size="sm"><Tags />Tags…</Button>}
-              tags={state.tags ?? {}} value={all} partial={any.filter((t) => !all.includes(t))} actions={tagActions(ids)} />
-          )
-        })()}
+        onTags={() => setDialog({ kind: 'tags', ids })}
         onClear={clearSel}
       />
 
@@ -491,6 +489,7 @@ export default function App() {
         onOpenChange={(o) => { if (!o) setDialog(null) }}
         count={dialog?.kind === 'edit' ? dialog.ids.length : 0}
         columns={editableColumns(sheet)}
+        column={dialog?.kind === 'edit' ? dialog.column : undefined}
         valuesOf={(col) => [...new Set(sheet.items.map((it) => it.cells[col]).filter(Boolean))].sort().slice(0, 300)}
         onSubmit={(column, value) => {
           if (dialog?.kind !== 'edit') return
@@ -498,6 +497,17 @@ export default function App() {
           notify(value === null ? `${column} reset on ${plural(dialog.ids.length, 'item')}` : `${column} set on ${plural(dialog.ids.length, 'item')}`)
         }}
       />
+      {(() => {
+        const tids = dialog?.kind === 'tags' ? dialog.ids : []
+        const own = tids.map((id) => state.tagsOf?.[id] ?? [])
+        const any = [...new Set(own.flat())]
+        const all = any.filter((t) => own.every((o) => o.includes(t)))
+        return (
+          <BulkTagsDialog open={dialog?.kind === 'tags'} onOpenChange={(o) => { if (!o) setDialog(null) }}
+            count={tids.length} tags={state.tags ?? {}} value={all} partial={any.filter((t) => !all.includes(t))}
+            actions={tagActions(tids)} />
+        )
+      })()}
       <StoreAssignDialog
         open={dialog?.kind === 'store'}
         onOpenChange={(o) => { if (!o) setDialog((d) => (d?.kind === 'store' ? null : d)) }}

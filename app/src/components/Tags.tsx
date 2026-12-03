@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState, type ReactElement } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Check, ChevronLeft, Minus, MoreHorizontal, Plus, Trash2, X } from 'lucide-react'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { TagColor, TagDef } from '@/lib/types'
 import { cn } from '@/lib/utils'
@@ -202,20 +203,25 @@ export function TagCell({ tags, value, actions, dimmed }: {
   )
 }
 
-/** Bulk bar button: tags on all selected items are checked, on some get a dash. */
-export function BulkTags({ trigger, tags, value, partial, actions }: {
-  trigger: ReactElement
+/** Tags of the selection: checked = all selected items have it, dash = some. Changes apply at once. */
+export function BulkTagsDialog({ open, onOpenChange, count, tags, value, partial, actions }: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  count: number
   tags: Record<string, TagDef>
   value: string[]
   partial: string[]
   actions: TagActions
 }) {
   return (
-    <Popover>
-      <PopoverTrigger render={trigger} />
-      <PopoverContent side="top" align="center" className="w-72 p-1.5">
-        <TagPicker tags={tags} value={value} partial={partial} {...actions} />
-      </PopoverContent>
-    </Popover>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="gap-3 sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Custom tags ({count} item{count === 1 ? '' : 's'})</DialogTitle>
+          <DialogDescription>Click a tag to add it to all selected items, click again to remove it.</DialogDescription>
+        </DialogHeader>
+        {open && <TagPicker tags={tags} value={value} partial={partial} {...actions} />}
+      </DialogContent>
+    </Dialog>
   )
 }

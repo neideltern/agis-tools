@@ -81,6 +81,7 @@ export function buildView(
   const iconic = prefs.iconic ?? 'all'
   let items = inCat.filter((it) => {
     if (iconic !== 'all' && !!tierOf(it)?.iconic !== (iconic === 'only')) return false
+    if (prefs.hideStored && st.storeOf?.[it.id]) return false
     return match(it)
   })
   if (prefs.sort) {

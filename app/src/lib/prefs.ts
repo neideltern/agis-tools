@@ -4,7 +4,7 @@ import type { UiPrefs } from './types'
 const KEY = 'agis-ui:v1'
 const DEFAULTS: UiPrefs = {
   sheet: null, cat: {}, showHidden: false, showDups: false,
-  iconic: 'all', sort: null, expandedGroups: {}, filters: {},
+  iconic: 'all', hideStored: false, sort: null, expandedGroups: {}, filters: {},
   page: 'items', columns: {}, widths: {},
 }
 
