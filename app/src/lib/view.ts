@@ -79,9 +79,10 @@ export function buildView(
   const match = makeMatcher(sh, filters, parseQuery(query, sh), st, idx)
   const inCat = sh.items.filter((it) => cur === '*' || it.category === cur)
   const iconic = prefs.iconic ?? 'all'
+  const hideStored = hideStoredActive(prefs, filters)
   let items = inCat.filter((it) => {
     if (iconic !== 'all' && !!tierOf(it)?.iconic !== (iconic === 'only')) return false
-    if (prefs.hideStored && st.storeOf?.[it.id]) return false
+    if (hideStored && st.storeOf?.[it.id]) return false
     return match(it)
   })
   if (prefs.sort) {
@@ -166,4 +167,13 @@ export function sheetCounts(sh: Sheet, st: CurationState) {
     byCat.set(it.category, (byCat.get(it.category) ?? 0) + 1)
   }
   return { active, byCat }
+}
+
+/**
+ * "Hide items in a store" does not apply while the Store filter asks for items in a store
+ * (one store, or any store): the two would always give an empty table.
+ */
+export function hideStoredActive(prefs: UiPrefs, filters: { store?: string }) {
+  const f = filters.store ?? 'any'
+  return !!prefs.hideStored && (f === 'any' || f === 'none')
 }

@@ -88,11 +88,14 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
   description and the network (PublicNet or Blackwall). The item category is not typed in:
   it is made from the items in the store (sheet / sub-category with counts; "Mixed" when
   the items come from more than one sheet). Edit, delete (items stay in the table) and
-  **Show items** (opens the Items table filtered by that store).
+  **Show items**: opens the Items table on the sheet with most of the store's items, with only
+  the Store filter (other filters of that sheet, the search, the category tab and the iconic toggle
+  are reset). A toast lists store items still out of view (hidden, duplicates, other sheets).
 - **Store column**: a dropdown in each row puts the item in one store or takes it out.
   Bulk bar → Edit… → **Store…** does the same for all selected items, or creates a new store with them.
   Filters → Store shows items of one store, of any store or with no store.
   The **Hide items in a store** toggle hides items that already have a store (what is left to sort).
+  It is not applied while the Store filter is set to a store or to "In any store".
 - **CUSTOM TAGS column**: a multi-select like in Notion. Click the cell, type to search,
   Enter to add the tag or create a new one, Backspace removes the last tag, ↑/↓ move.
   The ⋯ button on a tag renames it, changes its colour or deletes it (from all items).

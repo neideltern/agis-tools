@@ -20,8 +20,9 @@ import {
   commonName, editableColumns, nameOf, newGroupId, newStoreId, newTagId, storeCategories, useCuration, type SaveStatus,
 } from '@/lib/curation'
 import { usePrefs } from '@/lib/prefs'
+import { cn } from '@/lib/utils'
 import { EMPTY_FILTERS, type Filters, type Item, type Sheet, type UiPrefs } from '@/lib/types'
-import { buildView, columnsFor, columnWidth, sheetCounts } from '@/lib/view'
+import { buildView, columnsFor, columnWidth, hideStoredActive, sheetCounts } from '@/lib/view'
 
 type DialogState =
   | { kind: 'group'; ids: string[]; involved: string[]; defaultName: string }
@@ -249,15 +250,40 @@ export default function App() {
     },
   })
 
+  /**
+   * Open the Items table with every item of the store in view: the Store filter replaces the other
+   * filters of that sheet, and the search, category tab and iconic toggle are reset.
+   * "Hide items in a store" is left as is: it does not apply while the Store filter is set.
+   */
   const showStoreItems = (sid: string, sheetName: string) => {
     const name = sheetName || sheet.name
     setPrefs((p) => ({
       page: 'items',
       sheet: name,
       cat: { ...p.cat, [name]: '*' },
-      filters: { ...p.filters, [name]: { ...(p.filters[name] ?? EMPTY_FILTERS), store: sid } },
+      iconic: 'all',
+      filters: { ...p.filters, [name]: { ...EMPTY_FILTERS, store: sid } },
     }))
+    setQuery('')
     clearSel()
+    // items the Items table can still hide: hidden / duplicate items, and items on other sheets
+    const ids = Object.entries(state.storeOf ?? {}).filter(([, s]) => s === sid).map(([id]) => id)
+    const elsewhere = new Map<string, number>()
+    let hiddenOrDup = 0
+    for (const id of ids) {
+      const sh = index.sheetOf.get(id)?.name
+      if (sh && sh !== name) { elsewhere.set(sh, (elsewhere.get(sh) ?? 0) + 1); continue }
+      if ((state.hidden[id] && !prefs.showHidden) || (state.duplicates[id] && !prefs.showDups)) hiddenOrDup++
+    }
+    const notes = [
+      ...[...elsewhere].map(([sh, n]) => `${plural(n, 'item')} on ${sh}`),
+      ...(hiddenOrDup ? [`${plural(hiddenOrDup, 'hidden or duplicate item')} not shown`] : []),
+    ]
+    if (notes.length) {
+      toast(`Store "${state.stores[sid]?.name}": ${notes.join(' · ')}`, hiddenOrDup
+        ? { action: { label: 'Show them', onClick: () => setPrefs({ showHidden: true, showDups: true }) } }
+        : undefined)
+    }
   }
 
   const toggleGroup = (gid: string) =>
@@ -381,10 +407,16 @@ export default function App() {
               <Checkbox checked={prefs.iconic === 'only'} onCheckedChange={(on) => setPrefs({ iconic: on ? 'only' : 'all' })} />
               Only iconic
             </Label>
-            <Label className="cursor-pointer font-normal text-muted-foreground" title="Hide items that are already in a store">
-              <Checkbox checked={!!prefs.hideStored} onCheckedChange={(on) => setPrefs({ hideStored: !!on })} />
-              Hide items in a store
-            </Label>
+            {(() => {
+              const paused = !!prefs.hideStored && !hideStoredActive(prefs, filters)
+              return (
+                <Label className={cn('cursor-pointer font-normal text-muted-foreground', paused && 'opacity-60')}
+                  title={paused ? 'Not applied: the Store filter shows items in a store' : 'Hide items that are already in a store'}>
+                  <Checkbox checked={!!prefs.hideStored} onCheckedChange={(on) => setPrefs({ hideStored: !!on })} />
+                  Hide items in a store{paused && ' (off while the Store filter is set)'}
+                </Label>
+              )
+            })()}
             <span className="ml-auto text-xs text-muted-foreground tabular-nums">
               {view.order.length} shown · {view.stats.active} active · {view.stats.hidden} hidden · {view.stats.dups} duplicates · {plural(view.stats.groups, 'group')}
             </span>
