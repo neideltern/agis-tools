@@ -104,7 +104,7 @@ export function ItemTable(p: Props) {
                   </td>
                   <td colSpan={colSpan - 1} className="border-b px-2">
                     <div className="flex items-center gap-2">
-                      <button className="text-muted-foreground hover:text-foreground" onClick={() => p.onGroupToggle(row.gid)} aria-label="Collapse group">
+                      <button className="text-muted-foreground hover:text-foreground" onClick={() => p.onGroupToggle(row.gid)} aria-label={row.collapsed ? 'Expand group' : 'Collapse group'}>
                         {row.collapsed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
                       </button>
                       <button className="font-semibold hover:underline" onClick={() => p.onGroupRename(row.gid)}>{row.name}</button>

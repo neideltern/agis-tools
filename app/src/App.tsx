@@ -183,10 +183,10 @@ export default function App() {
 
   const toggleGroup = (gid: string) =>
     setPrefs((p) => {
-      const collapsed = { ...p.collapsed }
-      if (collapsed[gid]) delete collapsed[gid]
-      else collapsed[gid] = 1
-      return { collapsed }
+      const expandedGroups = { ...p.expandedGroups }
+      if (expandedGroups[gid]) delete expandedGroups[gid]
+      else expandedGroups[gid] = 1
+      return { expandedGroups }
     })
 
   const ungroupWhole = (gid: string) => {

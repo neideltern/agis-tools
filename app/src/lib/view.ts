@@ -110,7 +110,7 @@ export function buildView(
     const vis = members.filter(shown)
     members.forEach((m) => emitted.add(m.id))
     if (!vis.length) continue
-    const collapsed = !!prefs.collapsed[gid]
+    const collapsed = !prefs.expandedGroups?.[gid] // collapsed by default
     rows.push({
       type: 'group', gid, name: st.groups[gid].name, total: st.groups[gid].members.length,
       inView: members.length, memberIds: vis.map((m) => m.id), collapsed,

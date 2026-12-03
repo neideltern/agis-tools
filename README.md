@@ -61,6 +61,7 @@ Code map: `app/src/lib/curation.ts` (load, undo, save), `app/src/lib/storage.ts`
   Sub-tabs = the TYPE / SLOT / CATEGORY column of the sheet.
 - Click a row to select it, Shift+click to select a range, header checkbox = all visible.
 - Bulk bar: Hide / Restore, Group… / Leave group, Duplicates… / Not a duplicate.
+  Groups are collapsed by default; click the arrow to expand one.
   Each action shows a toast with Undo.
 - **Edit fields**: double-click a cell, then Enter to save or Esc to cancel. The ↺ button in the
   editor returns the source value. Every column can be edited except TWEAKDB ID and COMMAND
