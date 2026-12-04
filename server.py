@@ -45,6 +45,8 @@ def ensure_source():
     """Rebuild data/source.json when it is missing or does not match data/current.json."""
     xlsx = current_xlsx()
     if not xlsx.exists():
+        if CURRENT.exists():
+            print(f"warning: data/current.json names {xlsx.name}, which is not in data/raw (git pull?)")
         return
     want = json.loads(CURRENT.read_text())["sha256"] if CURRENT.exists() else None
     if SOURCE.exists():

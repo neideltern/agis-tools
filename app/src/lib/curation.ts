@@ -231,6 +231,8 @@ export function useCuration() {
     const onStorage = (e: StorageEvent) => {
       if (e.key !== 'agis-curation:v1') return
       const next = loadState()
+      // another tab switched the source version: this tab still holds the old table, so reload it
+      if (next.source && keysRef.current && next.source.sha256 !== keysRef.current.sha) { location.reload(); return }
       stateRef.current = next
       setState(next)
     }

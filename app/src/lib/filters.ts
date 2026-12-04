@@ -153,8 +153,9 @@ export function makeMatcher(sh: Sheet, f: Filters, terms: Term[], st: CurationSt
     if (f.dup === 'unmarked' && (st.duplicates[it.id] || idx.dupsOf.has(it.id))) return false
     if (f.edited === 'edited' && !st.edits?.[it.id]) return false
     if (f.edited === 'unedited' && st.edits?.[it.id]) return false
-    if (f.update === 'added' && idx.updateOf.get(it.id) !== 'added') return false
-    if (f.update === 'updated' && idx.updateOf.get(it.id) !== 'updated') return false
+    // no report for the loaded version: the filter has nothing to apply to, so it is ignored
+    if (f.update === 'added' && idx.updateOf.size && idx.updateOf.get(it.id) !== 'added') return false
+    if (f.update === 'updated' && idx.updateOf.size && idx.updateOf.get(it.id) !== 'updated') return false
     const store = f.store ?? 'any'
     if (store !== 'any') {
       const sid = st.storeOf?.[it.id]

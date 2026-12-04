@@ -129,12 +129,13 @@ export function SourceUpdateDialog(p: Props) {
   const reset = () => { setNext(null); setError(null); setChoices({}); setBusy(false) }
   const close = () => { p.onOpenChange(false); reset() }
 
-  const diff = useMemo(() => (next ? diffSources(p.current, next) : null), [next, p.current])
+  const { current, state } = p
+  const diff = useMemo(() => (next ? diffSources(current, next) : null), [next, current])
   const conflicts = useMemo(
-    () => (diff && next ? findConflicts(p.state, p.current, next, diff.resolve) : []),
-    [diff, next, p.state, p.current],
+    () => (diff && next ? findConflicts(state, current, next, diff.resolve) : []),
+    [diff, next, state, current],
   )
-  const lost = useMemo(() => (diff ? lostChanges(p.state, diff.resolve) : null), [diff, p.state])
+  const lost = useMemo(() => (diff ? lostChanges(state, diff.resolve) : null), [diff, state])
   const report = p.view ?? diff?.report ?? null
   const same = !!next && next.meta.sha256 === p.current.meta.sha256
 
