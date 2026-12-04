@@ -92,8 +92,9 @@ source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, 
 ## Use
 
 - **Sidebar**: sheets (WEAPONS, MODS, CYBERWARE, CLOTHES, CRAFTING, VEHICLES, MISC, PROGRESS),
-  the Stores page, and the categories of the open sheet (the TYPE / SLOT / CATEGORY column).
-  The counters show how many items the table would show there with the current search, filters
+  Stores, and below them the list of the open one: the categories of the open sheet
+  (the TYPE / SLOT / CATEGORY column) or, on the Stores page, the stores.
+  The sheet and category counters show how many items the table would show there with the current search, filters
   and display options (hidden and duplicate items count only when shown).
   `⌘B` or the button in the header collapses the sidebar to icons.
 - **Toolbar**: search, one filter button per short column (TIER, TAG…), Store, Custom tags and
@@ -120,13 +121,14 @@ source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, 
 - **Search syntax**: `word`, `-word`, `"two words"`, `column:value` (column name prefix,
   for example `tier:5`, `tag:2.0`), `id:` (TweakDB ID), `name:`, `cmd:`, and `-tag:patch` to exclude.
 - **Display → Iconic items**: All, Hide or Only; hides iconic items or show only them (applies to all sheets).
-- **Stores** page (sidebar → Stores): **New store** asks for a name, an optional
-  description and the network (PublicNet or Blackwall). The item category is not typed in:
+- **Stores** (sidebar → Stores): the sidebar lists the stores (dot = network, count = items).
+  **New store** at the top asks for a name, an optional description and the network
+  (PublicNet or Blackwall). **All stores** shows a card per store. The item category is not typed in:
   it is made from the items in the store (sheet / sub-category with counts; "Mixed" when
-  the items come from more than one sheet). Edit, delete (items stay in the table) and
-  **Show items**: opens the Items table on the sheet with most of the store's items, with only
-  the Store filter (other filters of that sheet, the search, the category and the iconic option
-  are reset). A toast lists store items still out of view (hidden, duplicates, other sheets).
+  the items come from more than one sheet). The ⋯ button of a store (on hover) has Edit… and
+  Delete… (items stay in the table).
+  Click a store to open its items: the table of the store, with its own search and filters
+  (kept per store and sheet). A store with items from more than one sheet has a sheet switcher.
 - **Store column**: a dropdown in each row puts the item in one store or takes it out.
   Bulk bar → Edit… → **Store…** does the same for all selected items, or creates a new store with them.
   The Store filter shows items of one store, of any store or with no store.

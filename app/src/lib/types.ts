@@ -117,6 +117,9 @@ export interface UiPrefs {
   expandedGroups: Record<string, 1> // groups are collapsed unless listed here
   filters: Record<string, Filters> // per sheet
   page: 'items' | 'stores'
+  store?: string | null // open store on the Stores page (null: all stores)
+  storeSheet?: Record<string, string> // store -> sheet shown in its table (mixed stores)
+  storeFilters?: Record<string, Filters> // "storeId|SHEET" -> filters of a store's table
   columns: Record<string, Record<string, boolean>> // sheet -> column key -> shown (overrides the default)
   widths: Record<string, Record<string, number>> // sheet -> column key -> width in px
 }

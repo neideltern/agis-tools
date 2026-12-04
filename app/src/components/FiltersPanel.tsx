@@ -103,6 +103,7 @@ interface Props {
   tagsOf: Record<string, string[]>
   storeOf: Record<string, string>
   hasUpdate?: boolean // the last source update applies to the loaded version: show its filter
+  inStore?: boolean // the table of one store: no Store facet
 }
 
 const GROUP_OPTS = [
@@ -136,7 +137,7 @@ export function advancedCount(f: Filters) {
 }
 
 /** Faceted filters for short columns, store and custom tags, then Advanced (state + rules) and Reset. */
-export function FilterBar({ sheet, items, filters, onChange, stores, tags, tagsOf, storeOf, hasUpdate }: Props) {
+export function FilterBar({ sheet, items, filters, onChange, stores, tags, tagsOf, storeOf, hasUpdate, inStore }: Props) {
   // the category column is chosen in the sidebar, so it is not a facet here
   const facets = useMemo(() => facetColumns(sheet).filter((f) => f.key !== sheet.categoryColumn), [sheet])
   const counts = useMemo(() => {
@@ -187,9 +188,11 @@ export function FilterBar({ sheet, items, filters, onChange, stores, tags, tagsO
           }))}
         />
       ))}
-      <FacetFilter title="Store" multiple={false} options={storeOpts}
-        selected={store === 'any' || !storeOpts.some((o) => o.value === store) ? [] : [store]}
-        onChange={(v) => onChange({ ...filters, store: v[0] ?? 'any' })} />
+      {!inStore && (
+        <FacetFilter title="Store" multiple={false} options={storeOpts}
+          selected={store === 'any' || !storeOpts.some((o) => o.value === store) ? [] : [store]}
+          onChange={(v) => onChange({ ...filters, store: v[0] ?? 'any' })} />
+      )}
       <FacetFilter title="Custom tags" options={tagOpts} selected={filters.tags ?? []}
         onChange={(v) => onChange({ ...filters, tags: v })} />
       <AdvancedFilters sheet={sheet} filters={filters} onChange={onChange} hasUpdate={hasUpdate} />
