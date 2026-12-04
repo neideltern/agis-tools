@@ -114,10 +114,11 @@ export function viewCounts(
 /** Filter, sort and nest the items of one sheet into display rows. */
 export function buildView(
   sh: Sheet, st: CurationState, idx: Index, prefs: UiPrefs, query: string, expandedMains: Set<string>,
+  scope?: Set<string>, // only these items (the open store); the footer stats count them too
 ): ViewResult {
   const cur = prefs.cat[sh.name] ?? '*'
   const { passes } = viewPredicates(sh, st, idx, prefs, query, expandedMains)
-  const inCat = sh.items.filter((it) => cur === '*' || it.category === cur)
+  const inCat = sh.items.filter((it) => (cur === '*' || it.category === cur) && (!scope || scope.has(it.id)))
   let items = inCat.filter(passes)
   if (prefs.sort) {
     const { key, dir } = prefs.sort

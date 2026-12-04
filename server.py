@@ -2,25 +2,73 @@
 """Local server for the AGIS item curator.
 
   GET  /                  -> web UI (React build in web/dist)
-  GET  /data/source.json  -> source table (read-only, made by scripts/extract.py)
-  POST /api/export.xlsx   -> body: changes JSON; returns the modified table as .xlsx
-  POST /api/export.json   -> body: changes JSON; returns the modified table as .json
+  GET  /data/source.json         -> source table (made from the current .xlsx by scripts/extract.py)
+  GET  /data/source-update.json  -> report of the last source update (added, removed, updated items)
+  POST /api/source/preview       -> body: .xlsx bytes (header X-File-Name); returns the table read from it
+  POST /api/source/apply         -> body: {"sha256", "report"}; makes the previewed file the current source
+  POST /api/export.xlsx          -> body: changes JSON; returns the modified table as .xlsx
+  POST /api/export.json          -> body: changes JSON; returns the modified table as .json
 
-The server keeps no state. Changes live in the browser (localStorage) and are
-sent with each export request. The source table is never written.
+Changes live in the browser (localStorage) and are sent with each export request.
+Source files in data/raw are never changed: a new version is added next to them and
+data/current.json points to it. data/current.json and data/source-update.json are kept in git,
+so after `git pull` on another computer the server rebuilds data/source.json from the new file.
 
 Usage: .venv/bin/python server.py [port]
 """
 import datetime
+import hashlib
 import io
 import json
 import sys
+import threading
+import urllib.parse
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SOURCE = ROOT / "data" / "source.json"
 DIST = ROOT / "web" / "dist"  # React build output (app/ -> npm run build)
+RAW = ROOT / "data" / "raw"
+CURRENT = ROOT / "data" / "current.json"
+UPDATE_REPORT = ROOT / "data" / "source-update.json"
+MAX_UPLOAD = 64 * 1024 * 1024
+
+sys.path.insert(0, str(ROOT / "scripts"))
+from extract import current_xlsx, extract, write_source  # noqa: E402
+
+_pending = {}  # sha256 -> (file name, bytes, table): the last previewed upload
+_lock = threading.Lock()
+
+
+def ensure_source():
+    """Rebuild data/source.json when it is missing or does not match data/current.json."""
+    xlsx = current_xlsx()
+    if not xlsx.exists():
+        if CURRENT.exists():
+            print(f"warning: data/current.json names {xlsx.name}, which is not in data/raw (git pull?)")
+        return
+    want = json.loads(CURRENT.read_text())["sha256"] if CURRENT.exists() else None
+    if SOURCE.exists():
+        have = json.loads(SOURCE.read_text())["meta"]["sha256"]
+        if want is None or have == want:
+            return
+    print(f"building data/source.json from {xlsx.name}")
+    data = xlsx.read_bytes()
+    write_source(extract(data, xlsx.name))
+
+
+def save_raw(name, data):
+    """Store an uploaded file in data/raw without replacing a different file of the same name."""
+    name = Path(name).name or "source.xlsx"
+    path = RAW / name
+    if path.exists() and path.read_bytes() != data:
+        sha = hashlib.sha256(data).hexdigest()[:8]
+        path = RAW / f"{path.stem} ({sha}){path.suffix}"
+    if not path.exists():
+        RAW.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    return path.name
 
 
 def build_modified(st):
@@ -204,11 +252,67 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/web/dist" + self.path
             return super().do_GET()
         if p == "/data/source.json":
+            if not SOURCE.exists():
+                return self.send_error(404, "No source table yet")
+            return super().do_GET()
+        if p == "/data/source-update.json":
+            if not UPDATE_REPORT.exists():  # no update yet: null, not an error
+                return self.send_bytes(b"null", "application/json")
             return super().do_GET()
         self.send_error(404)
 
+    def fail(self, code, msg):
+        body = json.dumps({"error": msg}).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def read_body(self):
+        n = int(self.headers.get("Content-Length", 0))
+        if n > MAX_UPLOAD:
+            raise ValueError("file too large")
+        return self.rfile.read(n)
+
+    def source_preview(self):
+        try:
+            data = self.read_body()
+            name = urllib.parse.unquote(self.headers.get("X-File-Name", "source.xlsx"))
+            table = extract(data, Path(name).name)
+        except ValueError as e:
+            return self.fail(400, str(e))
+        with _lock:
+            _pending.clear()
+            _pending[table["meta"]["sha256"]] = (name, data, table)
+        body = json.dumps(table, ensure_ascii=False, separators=(",", ":")).encode()
+        return self.send_bytes(body, "application/json")
+
+    def source_apply(self):
+        try:
+            req = json.loads(self.read_body() or b"{}")
+        except ValueError as e:
+            return self.fail(400, str(e))
+        with _lock:
+            hit = _pending.pop(req.get("sha256", ""), None)
+        if not hit:
+            return self.fail(409, "Upload the file again: the preview is gone")
+        name, data, table = hit
+        stored = save_raw(name, data)
+        table["meta"]["file"] = stored
+        write_source(table)
+        CURRENT.write_text(json.dumps({"file": stored, "sha256": table["meta"]["sha256"]}, indent=1) + "\n")
+        if req.get("report"):
+            UPDATE_REPORT.write_text(json.dumps(req["report"], ensure_ascii=False, indent=1) + "\n")
+        print(f"source is now {stored}")
+        return self.send_bytes(json.dumps({"file": stored}).encode(), "application/json")
+
     def do_POST(self):
         p = self.path.split("?")[0]
+        if p == "/api/source/preview":
+            return self.source_preview()
+        if p == "/api/source/apply":
+            return self.source_apply()
         if p not in ("/api/export.xlsx", "/api/export.json"):
             return self.send_error(404)
         try:
@@ -228,7 +332,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+    ensure_source()
     if not SOURCE.exists():
-        sys.exit("data/source.json not found: run .venv/bin/python scripts/extract.py first")
+        print("no source table yet: open the UI and upload the AIO command list .xlsx")
     print(f"AGIS item curator: http://localhost:{port}")
     ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()

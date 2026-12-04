@@ -1,14 +1,15 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Search, SearchX, Undo2, X } from 'lucide-react'
+import { ChevronRight, Pencil, Search, SearchX, Store as StoreIcon, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { BulkBar } from '@/components/BulkBar'
 import { ColumnsMenu } from '@/components/ColumnsMenu'
 import { BulkTagsDialog, pickColor, type TagActions } from '@/components/Tags'
-import { StoreAssignDialog, StoreDialog, storeOptions, StoresPage, type StoreDraft } from '@/components/Stores'
+import { StoreAssignDialog, StoreDeleteDialog, StoreDialog, storeOptions, StoresPage, type StoreDraft } from '@/components/Stores'
 import { DataMenu } from '@/components/DataMenu'
 import { BulkEditDialog, DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
 import { AppSidebar } from '@/components/AppSidebar'
-import { titleCase } from '@/lib/utils'
+import { cn, titleCase } from '@/lib/utils'
+import { FirstRun, SourceUpdateDialog } from '@/components/SourceUpdate'
 import { DisplayMenu } from '@/components/DisplayMenu'
 import { FilterBar } from '@/components/FiltersPanel'
 import { ItemTable } from '@/components/ItemTable'
@@ -47,14 +48,42 @@ export default function App() {
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [expandedMains, setExpandedMains] = useState<Set<string>>(new Set())
   const [dialog, setDialog] = useState<DialogState>(null)
+  const [srcDialog, setSrcDialog] = useState<null | 'update' | 'view'>(null)
+  const [storeDlg, setStoreDlg] = useState<null | { kind: 'new' } | { kind: 'edit' | 'delete'; id: string }>(null)
   const lastClicked = useRef<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
 
-  const sheet: Sheet | undefined = source?.sheets.find((s) => s.name === prefs.sheet) ?? source?.sheets[0]
+  const page = prefs.page ?? 'items'
+  // Stores page: an open store shows its items like a category; a mixed store switches between sheets
+  const storeSel = page === 'stores' && prefs.store && state.stores?.[prefs.store] ? prefs.store : null
+  const storeItemIds = useMemo(
+    () => (storeSel && index
+      ? Object.entries(state.storeOf ?? {}).filter(([id, s]) => s === storeSel && index.byId.has(id)).map(([id]) => id)
+      : []),
+    [storeSel, state.storeOf, index],
+  )
+  const storeSheets = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const id of storeItemIds) { const sh = id.slice(0, id.indexOf(':')); m.set(sh, (m.get(sh) ?? 0) + 1) }
+    return (source?.sheets ?? []).filter((s) => m.has(s.name)).map((s) => ({ name: s.name, count: m.get(s.name)! }))
+  }, [storeItemIds, source])
+  const storeSheet = storeSel
+    ? (storeSheets.find((s) => s.name === prefs.storeSheet?.[storeSel]) ?? [...storeSheets].sort((a, b) => b.count - a.count)[0])?.name
+    : undefined
+  const sheet: Sheet | undefined = source?.sheets.find((s) => s.name === (storeSheet ?? prefs.sheet)) ?? source?.sheets[0]
+  const storeKey = storeSel && sheet ? `${storeSel}|${sheet.name}` : null
+  // what the table is built from: in a store, its own filters plus the store, all categories
+  const viewPrefs = useMemo(() => {
+    if (!storeKey || !storeSel || !sheet) return prefs
+    const f = prefs.storeFilters?.[storeKey] ?? EMPTY_FILTERS
+    return { ...prefs, filters: { ...prefs.filters, [sheet.name]: { ...f, store: storeSel } }, cat: { ...prefs.cat, [sheet.name]: '*' } }
+  }, [prefs, storeKey, storeSel, sheet])
   const columns = useMemo(() => (sheet ? columnsFor(sheet, prefs) : []), [sheet, prefs])
   const view = useMemo(
-    () => (sheet && index ? buildView(sheet, state, index, prefs, deferredQuery, expandedMains) : null),
-    [sheet, state, index, prefs, deferredQuery, expandedMains],
+    () => (sheet && index
+      ? buildView(sheet, state, index, viewPrefs, deferredQuery, expandedMains, storeSel ? new Set(storeItemIds) : undefined)
+      : null),
+    [sheet, state, index, viewPrefs, deferredQuery, expandedMains, storeSel, storeItemIds],
   )
   // tab counters: what each sheet / category would show with the current search, filters and toggles
   const counts = useMemo(() => {
@@ -64,9 +93,10 @@ export default function App() {
   }, [source, state, index, prefs, deferredQuery, expandedMains])
   const catItems = useMemo(() => {
     if (!sheet) return []
+    if (storeSel) return sheet.items.filter((it) => state.storeOf?.[it.id] === storeSel)
     const c = prefs.cat[sheet.name] ?? '*'
     return c === '*' ? sheet.items : sheet.items.filter((it) => it.category === c)
-  }, [sheet, prefs.cat])
+  }, [sheet, prefs.cat, storeSel, state.storeOf])
 
   const clearSel = useCallback(() => { setSelected(new Set()); lastClicked.current = null }, [])
 
@@ -129,15 +159,45 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [dialog, undo, clearSel])
 
+  // the changes were made for another source version (git pull brought a new .xlsx): say what happened
+  const { rebind, clearRebind, lastUpdate } = cur
+  useEffect(() => {
+    if (!rebind) return
+    const text = `Source table is now ${rebind.to.file} (was ${rebind.from.file}). Your changes moved with it: `
+      + `${rebind.kept + rebind.moved} items found${rebind.lost.length ? `, ${plural(rebind.lost.length, 'item')} not found (their changes were dropped)` : ''}.`
+    const viewable = lastUpdate?.to.sha256 === rebind.to.sha256
+    const opts = { duration: Infinity, action: viewable ? { label: 'What changed', onClick: () => setSrcDialog('view') } : undefined }
+    if (rebind.lost.length) toast.warning(text, opts)
+    else toast(text, opts)
+    clearRebind()
+  }, [rebind, clearRebind, lastUpdate])
+
+  if (cur.noSource) {
+    return (
+      <>
+        <FirstRun onLoaded={(src) => {
+          cur.loadSource(src)
+          toast.success(`Source table loaded: ${src.meta.file}`, {
+            duration: 15000,
+            action: { label: 'Import changes…', onClick: () => document.getElementById('agis-import-changes')?.click() },
+          })
+        }} />
+        <Toaster position="top-right" offset={{ top: 16, right: 24 }} />
+      </>
+    )
+  }
   if (cur.error) return <div className="p-8 text-destructive">Cannot load data: {cur.error}. Is server.py running?</div>
   if (!source || !index || !sheet || !view) return <div className="p-8 text-muted-foreground">Loading…</div>
 
-  const page = prefs.page ?? 'items'
   const stores = storeOptions(state.stores ?? {})
 
   const ids = [...selected]
-  const filters = prefs.filters[sheet.name] ?? EMPTY_FILTERS
-  const setFilters = (f: Filters) => setPrefs((p) => ({ filters: { ...p.filters, [sheet.name]: f } }))
+  // a store's table keeps its own filters (per store and sheet); the store itself is always applied
+  const filters = (storeKey ? prefs.storeFilters?.[storeKey] : prefs.filters[sheet.name]) ?? EMPTY_FILTERS
+  const setFilters = (f: Filters) => setPrefs((p) => (storeKey
+    ? { storeFilters: { ...p.storeFilters, [storeKey]: f } }
+    : { filters: { ...p.filters, [sheet.name]: f } }))
+  const effFilters = storeSel ? { ...filters, store: storeSel } : filters
   const notify = (msg: string) => toast(msg, { action: { label: 'Undo', onClick: undo } })
   const toDialogItems = (list: string[]): DialogItem[] => {
     const metaCols = sheet.columns.filter((c) => /TIER|TAG|NOTES|TYPE|SLOT/.test(c) && c !== sheet.categoryColumn).slice(0, 2)
@@ -233,6 +293,20 @@ export default function App() {
       for (const id of assign) d.storeOf[id] = sid
     })
     notify(`Store "${draft.name}" created${assign.length ? ` with ${plural(assign.length, 'item')}` : ''}`)
+    return sid
+  }
+
+  /** Open a store on the Stores page (null: all stores). */
+  const openStore = (sid: string | null) => { setPrefs({ page: 'stores', store: sid }); clearSel() }
+  const updateStore = (sid: string, d: StoreDraft) => {
+    mutate((x) => { if (x.stores[sid]) x.stores[sid] = { ...x.stores[sid], ...d } })
+    notify(`Store "${d.name}" saved`)
+  }
+  const deleteStore = (sid: string) => {
+    const name = state.stores[sid]?.name
+    mutate((x) => { delete x.stores[sid] })
+    if (storeSel === sid) openStore(null)
+    notify(`Store "${name}" deleted`)
   }
 
   /** Tag actions for a set of items (one row, or the selection). */
@@ -263,37 +337,6 @@ export default function App() {
    * filters of that sheet, and the search, category tab and iconic toggle are reset.
    * "Hide items in a store" is left as is: it does not apply while the Store filter is set.
    */
-  const showStoreItems = (sid: string, sheetName: string) => {
-    const name = sheetName || sheet.name
-    setPrefs((p) => ({
-      page: 'items',
-      sheet: name,
-      cat: { ...p.cat, [name]: '*' },
-      iconic: 'all',
-      filters: { ...p.filters, [name]: { ...EMPTY_FILTERS, store: sid } },
-    }))
-    setQuery('')
-    clearSel()
-    // items the Items table can still hide: hidden / duplicate items, and items on other sheets
-    const ids = Object.entries(state.storeOf ?? {}).filter(([, s]) => s === sid).map(([id]) => id)
-    const elsewhere = new Map<string, number>()
-    let hiddenOrDup = 0
-    for (const id of ids) {
-      const sh = index.sheetOf.get(id)?.name
-      if (sh && sh !== name) { elsewhere.set(sh, (elsewhere.get(sh) ?? 0) + 1); continue }
-      if ((state.hidden[id] && !prefs.showHidden) || (state.duplicates[id] && !prefs.showDups)) hiddenOrDup++
-    }
-    const notes = [
-      ...[...elsewhere].map(([sh, n]) => `${plural(n, 'item')} on ${sh}`),
-      ...(hiddenOrDup ? [`${plural(hiddenOrDup, 'hidden or duplicate item')} not shown`] : []),
-    ]
-    if (notes.length) {
-      toast(`Store "${state.stores[sid]?.name}": ${notes.join(' · ')}`, hiddenOrDup
-        ? { action: { label: 'Show them', onClick: () => setPrefs({ showHidden: true, showDups: true }) } }
-        : undefined)
-    }
-  }
-
   const toggleGroup = (gid: string) =>
     setPrefs((p) => {
       const expandedGroups = { ...p.expandedGroups }
@@ -315,14 +358,39 @@ export default function App() {
       return next
     })
 
+  /** Show the items added or changed by the last source update (all sheets; opens the one with most). */
+  const showUpdate = (what: 'added' | 'updated') => {
+    const per = new Map<string, number>()
+    for (const [id, k] of index.updateOf) if (k === what) {
+      const sh = index.sheetOf.get(id)?.name
+      if (sh) per.set(sh, (per.get(sh) ?? 0) + 1)
+    }
+    const best = [...per].sort((a, b) => b[1] - a[1])[0]?.[0] ?? sheet.name
+    setPrefs((p) => ({
+      page: 'items',
+      sheet: best,
+      cat: { ...p.cat, [best]: '*' },
+      filters: Object.fromEntries(source.sheets.map((s) => [s.name,
+        s.name === best ? { ...EMPTY_FILTERS, update: what } : { ...(p.filters[s.name] ?? EMPTY_FILTERS), update: what }])),
+    }))
+    setQuery('')
+    clearSel()
+  }
+
   const setSheet = (name: string) => { setPrefs({ sheet: name, sort: null }); clearSel() }
   const setCat = (c: string) => { setPrefs((p) => ({ cat: { ...p.cat, [sheet.name]: c } })); clearSel() }
   const onSort = (key: string) =>
     setPrefs((p) => ({ sort: p.sort?.key === key ? (p.sort.dir > 0 ? { key, dir: -1 } : null) : { key, dir: 1 } }))
 
-  const curCat = prefs.cat[sheet.name] ?? '*'
-
-  const crumbs = page === 'stores' ? ['Mod', 'Stores'] : [titleCase(sheet.name), curCat === '*' ? 'All items' : titleCase(curCat)]
+  const curCat = storeSel ? '*' : prefs.cat[sheet.name] ?? '*'
+  const openStoreDef = storeSel ? state.stores[storeSel] : undefined
+  const crumbs = page === 'stores'
+    ? ['Stores', openStoreDef?.name ?? 'All stores']
+    : [titleCase(sheet.name), curCat === '*' ? 'All items' : titleCase(curCat)]
+  const sidebarStores = stores.map((s) => ({ id: s.value, name: s.label, network: s.network, count: 0 }))
+  for (const sid of Object.values(state.storeOf ?? {})) { const x = sidebarStores.find((s) => s.id === sid); if (x) x.count++ }
+  // items of this view that display options hide (empty-state hint)
+  const hiddenHere = view.order.length ? 0 : catItems.filter((it) => state.hidden[it.id] || state.duplicates[it.id]).length
 
   return (
     <TooltipProvider>
@@ -333,10 +401,18 @@ export default function App() {
           sheet={sheet.name}
           cat={curCat}
           counts={counts}
-          storeCount={stores.length}
-          onSheet={(name) => { if (page !== 'items') setPrefs({ page: 'items' }); if (name !== sheet.name) setSheet(name) }}
+          stores={sidebarStores}
+          store={storeSel}
+          onSheet={(name) => {
+            if (page !== 'items') { setPrefs({ page: 'items', sheet: name, sort: null }); clearSel() }
+            else if (name !== sheet.name) setSheet(name)
+          }}
           onCat={(c) => { if (page !== 'items') setPrefs({ page: 'items' }); setCat(c) }}
-          onStores={() => { setPrefs({ page: 'stores' }); clearSel() }}
+          onStores={() => openStore(null)}
+          onStore={openStore}
+          onNewStore={() => setStoreDlg({ kind: 'new' })}
+          onEditStore={(id) => setStoreDlg({ kind: 'edit', id })}
+          onDeleteStore={(id) => setStoreDlg({ kind: 'delete', id })}
           footer={<SaveIndicator status={cur.status} />}
         />
         <SidebarInset className="min-w-0 overflow-hidden">
@@ -346,6 +422,12 @@ export default function App() {
               <span className="truncate text-muted-foreground">{crumbs[0]}</span>
               <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
               <span className="truncate font-medium">{crumbs[1]}</span>
+              {openStoreDef && (
+                <span className="ml-1 inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground">
+                  <span className={cn('size-1.5 rounded-full', openStoreDef.network === 'blackwall' ? 'bg-red-500' : 'bg-sky-500')} />
+                  {openStoreDef.network === 'blackwall' ? 'Blackwall' : 'PublicNet'} · {plural(storeItemIds.length, 'item')}
+                </span>
+              )}
             </nav>
             <div className="ml-auto flex items-center gap-1">
               <Tooltip>
@@ -359,33 +441,55 @@ export default function App() {
                 state={state}
                 tweakIdOf={(id) => index.byId.get(id)?.tweakId ?? ''}
                 onReplace={(st) => { cur.replace(st); clearSel() }}
+                onUpdateSource={() => setSrcDialog('update')}
+                onViewUpdate={index.updateOf.size || lastUpdate?.to.sha256 === source.meta.sha256 ? () => setSrcDialog('view') : null}
               />
             </div>
           </header>
 
-          {page === 'stores' ? (
+          {page === 'stores' && !storeSel ? (
             <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
-          <StoresPage
-            state={state}
-            index={index}
-            onCreate={(d) => createStore(d)}
-            onUpdate={(sid, d) => {
-              mutate((x) => { if (x.stores[sid]) x.stores[sid] = { ...x.stores[sid], ...d } })
-              notify(`Store "${d.name}" saved`)
-            }}
-            onDelete={(sid) => {
-              const name = state.stores[sid]?.name
-              mutate((x) => { delete x.stores[sid] })
-              notify(`Store "${name}" deleted`)
-            }}
-            onShowItems={showStoreItems}
-          />
+              <StoresPage
+                state={state}
+                index={index}
+                onNew={() => setStoreDlg({ kind: 'new' })}
+                onOpen={openStore}
+                onEdit={(id) => setStoreDlg({ kind: 'edit', id })}
+                onDelete={(id) => setStoreDlg({ kind: 'delete', id })}
+              />
+            </div>
+          ) : storeSel && !storeItemIds.length ? (
+            <div className="min-h-0 flex-1 overflow-auto px-6 pb-6">
+              <Empty className="bg-muted/50 py-16">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon"><StoreIcon /></EmptyMedia>
+                  <EmptyTitle>No items in {openStoreDef?.name} yet</EmptyTitle>
+                  <EmptyDescription>
+                    Open a sheet and pick this store in the Store column, or select items and use Edit… → Store… in the bulk bar.
+                  </EmptyDescription>
+                </EmptyHeader>
+                <EmptyContent>
+                  <Button variant="secondary" size="sm" onClick={() => setStoreDlg({ kind: 'edit', id: storeSel })}><Pencil />Edit store</Button>
+                </EmptyContent>
+              </Empty>
             </div>
           ) : (
             <div className="relative flex min-h-0 flex-1 flex-col">
               {/* toolbar: search, filters | display, columns */}
               <div className="flex items-start gap-3 px-4 pb-3">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                {storeSel && storeSheets.length > 1 && (
+                  <div role="tablist" aria-label="Sheets in this store" className="mr-1.5 flex items-center gap-0.5 rounded-lg bg-muted p-0.5">
+                    {storeSheets.map((x) => (
+                      <button key={x.name} role="tab" aria-selected={x.name === sheet.name}
+                        onClick={() => { setPrefs((p) => ({ storeSheet: { ...p.storeSheet, [storeSel]: x.name }, sort: null })); clearSel() }}
+                        className={cn('flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground',
+                          x.name === sheet.name && 'bg-background text-foreground shadow-sm')}>
+                        {titleCase(x.name)}<span className="font-mono text-xs text-muted-foreground tabular-nums">{x.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <InputGroup className="mr-1.5 h-8 w-56 border-transparent bg-muted has-[[data-slot=input-group-control]:focus-visible]:bg-background dark:bg-muted 2xl:w-72">
                   <InputGroupAddon><Search /></InputGroupAddon>
                   <InputGroupInput
@@ -401,11 +505,11 @@ export default function App() {
                       : <Kbd>/</Kbd>}
                   </InputGroupAddon>
                 </InputGroup>
-                <FilterBar sheet={sheet} items={catItems} filters={filters} onChange={setFilters}
+                <FilterBar sheet={sheet} items={catItems} filters={filters} onChange={setFilters} hasUpdate={index.updateOf.size > 0} inStore={!!storeSel}
                   stores={state.stores ?? {}} tags={state.tags ?? {}} tagsOf={state.tagsOf ?? {}} storeOf={state.storeOf ?? {}} />
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  <DisplayMenu prefs={prefs} setPrefs={setPrefs} storePaused={!!prefs.hideStored && !hideStoredActive(prefs, filters)} />
+                  <DisplayMenu prefs={prefs} setPrefs={setPrefs} storePaused={!!prefs.hideStored && !hideStoredActive(prefs, effFilters)} />
                   <ColumnsMenu sheet={sheet} prefs={prefs} setPrefs={setPrefs} />
                 </div>
               </div>
@@ -444,13 +548,17 @@ export default function App() {
                       <EmptyMedia variant="icon"><SearchX /></EmptyMedia>
                       <EmptyTitle>No items match</EmptyTitle>
                       <EmptyDescription>
-                        Nothing in {curCat === '*' ? titleCase(sheet.name) : titleCase(curCat)} matches the search, filters and display options.
+                        Nothing in {openStoreDef ? `${openStoreDef.name} · ${titleCase(sheet.name)}` : curCat === '*' ? titleCase(sheet.name) : titleCase(curCat)} matches
+                        the search, filters and display options.{hiddenHere > 0 && ` ${plural(hiddenHere, 'item')} here ${hiddenHere === 1 ? 'is' : 'are'} hidden or marked as a duplicate.`}
                       </EmptyDescription>
                     </EmptyHeader>
-                    <EmptyContent>
-                      <Button variant="outline" size="sm" onClick={() => { setQuery(''); setFilters(EMPTY_FILTERS) }}>
+                    <EmptyContent className="flex-row justify-center">
+                      <Button variant="secondary" size="sm" onClick={() => { setQuery(''); setFilters(EMPTY_FILTERS); if (prefs.iconic !== 'all') setPrefs({ iconic: 'all' }) }}>
                         Clear search and filters
                       </Button>
+                      {hiddenHere > 0 && (
+                        <Button variant="secondary" size="sm" onClick={() => setPrefs({ showHidden: true, showDups: true })}>Show hidden and duplicates</Button>
+                      )}
                     </EmptyContent>
                   </Empty>
                 }
@@ -585,6 +693,61 @@ export default function App() {
         categories={dialog?.kind === 'newStore' ? storeCategories(dialog.ids, index) : []}
         onSubmit={(d) => { if (dialog?.kind === 'newStore') createStore(d, dialog.ids) }}
       />
+      <StoreDialog
+        open={storeDlg?.kind === 'new' || storeDlg?.kind === 'edit'}
+        onOpenChange={(o) => { if (!o) setStoreDlg(null) }}
+        store={storeDlg?.kind === 'edit' ? state.stores[storeDlg.id] : undefined}
+        categories={storeDlg?.kind === 'edit'
+          ? storeCategories(Object.keys(state.storeOf ?? {}).filter((id) => state.storeOf[id] === storeDlg.id), index) : []}
+        onSubmit={(d) => {
+          if (storeDlg?.kind === 'edit') updateStore(storeDlg.id, d)
+          else openStore(createStore(d))
+        }}
+      />
+      <StoreDeleteDialog
+        store={storeDlg?.kind === 'delete' ? state.stores[storeDlg.id] : undefined}
+        count={storeDlg?.kind === 'delete' ? Object.values(state.storeOf ?? {}).filter((s) => s === storeDlg.id).length : 0}
+        onCancel={() => setStoreDlg(null)}
+        onConfirm={() => { if (storeDlg?.kind === 'delete') deleteStore(storeDlg.id); setStoreDlg(null) }}
+      />
+      {cur.rawSource && (
+        <SourceUpdateDialog
+          open={!!srcDialog}
+          onOpenChange={(o) => { if (!o) setSrcDialog(null) }}
+          current={cur.rawSource}
+          state={state}
+          view={srcDialog === 'view' ? lastUpdate : null}
+          onShow={showUpdate}
+          onApplied={(src, next, report) => {
+            cur.applySource(src, next, report)
+            clearSel()
+            const c = report.counts
+            toast.success(`Source table updated to ${src.meta.file}: ${c.added} added, ${c.removed} removed, ${c.updated} changed, ${c.moved} moved`, {
+              duration: 15000,
+              action: { label: 'What changed', onClick: () => setSrcDialog('view') },
+            })
+          }}
+        />
+      )}
+      {cur.rawSource && (
+        <SourceUpdateDialog
+          open={!!srcDialog}
+          onOpenChange={(o) => { if (!o) setSrcDialog(null) }}
+          current={cur.rawSource}
+          state={state}
+          view={srcDialog === 'view' ? lastUpdate : null}
+          onShow={showUpdate}
+          onApplied={(src, next, report) => {
+            cur.applySource(src, next, report)
+            clearSel()
+            const c = report.counts
+            toast.success(`Source table updated to ${src.meta.file}: ${c.added} added, ${c.removed} removed, ${c.updated} changed, ${c.moved} moved`, {
+              duration: 15000,
+              action: { label: 'What changed', onClick: () => setSrcDialog('view') },
+            })
+          }}
+        />
+      )}
       <Toaster position="top-right" offset={{ top: 64, right: 24 }} />
     </TooltipProvider>
   )

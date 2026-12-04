@@ -118,34 +118,32 @@ function CategoryList({ categories }: { categories: StoreCategory[] }) {
   )
 }
 
-/* ---------- stores page ---------- */
+/* ---------- all stores (index page) ---------- */
 
 interface PageProps {
   state: CurationState
   index: Index
-  onCreate: (d: StoreDraft) => void
-  onUpdate: (id: string, d: StoreDraft) => void
+  onNew: () => void
+  onOpen: (id: string) => void
+  onEdit: (id: string) => void
   onDelete: (id: string) => void
-  onShowItems: (id: string, sheet: string) => void
 }
 
+/** Overview of every store. A store opens like a category: its items in the table. */
 export function StoresPage(p: PageProps) {
-  const [dialog, setDialog] = useState<{ id: string | null } | null>(null)
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const members = useMemo(() => storeMembers(p.state), [p.state])
   const stores = storeOptions(p.state.stores ?? {})
-  const editing = dialog?.id ? p.state.stores[dialog.id] : undefined
 
   return (
     <div>
       <div className="mb-6 flex items-center gap-3">
         <div className="grid">
-          <h1 className="text-lg font-semibold">Stores</h1>
+          <h1 className="text-lg font-semibold">All stores</h1>
           <p className="text-sm text-muted-foreground">
             {stores.length} store{stores.length === 1 ? '' : 's'} · assign items in the table (Store column or Edit… in the bulk bar)
           </p>
         </div>
-        {stores.length > 0 && <Button className="ml-auto" onClick={() => setDialog({ id: null })}><Plus />New store</Button>}
+        {stores.length > 0 && <Button className="ml-auto" onClick={p.onNew}><Plus />New store</Button>}
       </div>
 
       {!stores.length ? (
@@ -153,10 +151,10 @@ export function StoresPage(p: PageProps) {
           <EmptyHeader>
             <EmptyMedia variant="icon"><StoreIcon /></EmptyMedia>
             <EmptyTitle>No stores yet</EmptyTitle>
-            <EmptyDescription>Create a store, then assign items to it in the Items table.</EmptyDescription>
+            <EmptyDescription>Create a store, then assign items to it in the Sheets table.</EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <Button size="sm" onClick={() => setDialog({ id: null })}><Plus />New store</Button>
+            <Button size="sm" onClick={p.onNew}><Plus />New store</Button>
           </EmptyContent>
         </Empty>
       ) : (
@@ -166,7 +164,9 @@ export function StoresPage(p: PageProps) {
             const ids = members.get(id) ?? []
             const cats = storeCategories(ids, p.index)
             return (
-              <div key={id} className="flex flex-col gap-3 rounded-xl bg-muted/50 p-5 transition-colors hover:bg-muted/80">
+              <div key={id} role="button" tabIndex={0} onClick={() => p.onOpen(id)}
+                onKeyDown={(e) => { if (e.key === 'Enter') p.onOpen(id) }}
+                className="flex cursor-pointer flex-col gap-3 rounded-xl bg-muted/50 p-5 transition-colors outline-none hover:bg-muted/80 focus-visible:ring-3 focus-visible:ring-ring/50">
                 <div className="flex items-start gap-2">
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-semibold">{s.name}</div>
@@ -176,44 +176,44 @@ export function StoresPage(p: PageProps) {
                 </div>
                 {s.description && <p className="line-clamp-3 text-sm text-muted-foreground">{s.description}</p>}
                 {cats.length > 1 && <CategoryList categories={cats} />}
-                <div className="mt-auto flex items-center gap-1">
+                <div className="mt-auto flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   <span className="mr-auto text-sm tabular-nums">{ids.length} item{ids.length === 1 ? '' : 's'}</span>
-                  <Button variant="ghost" size="sm" disabled={!ids.length}
-                    onClick={() => p.onShowItems(id, cats[0]?.sheet ?? '')}><ListFilter />Show items</Button>
-                  <Button variant="ghost" size="sm" onClick={() => setDialog({ id })}><Pencil />Edit</Button>
+                  <Button variant="ghost" size="sm" onClick={() => p.onOpen(id)}><ListFilter />Open</Button>
+                  <Button variant="ghost" size="sm" onClick={() => p.onEdit(id)}><Pencil />Edit</Button>
                   <Button variant="ghost" size="icon-sm" className="text-destructive" title="Delete store"
-                    onClick={() => setConfirmDelete(id)}><Trash2 /></Button>
+                    onClick={() => p.onDelete(id)}><Trash2 /></Button>
                 </div>
               </div>
             )
           })}
         </div>
       )}
-
-      <StoreDialog
-        open={!!dialog}
-        onOpenChange={(o) => { if (!o) setDialog(null) }}
-        store={editing}
-        categories={dialog?.id ? storeCategories(members.get(dialog.id) ?? [], p.index) : []}
-        onSubmit={(d) => (dialog?.id ? p.onUpdate(dialog.id, d) : p.onCreate(d))}
-      />
-
-      <Dialog open={!!confirmDelete} onOpenChange={(o) => { if (!o) setConfirmDelete(null) }}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete store “{confirmDelete && p.state.stores[confirmDelete]?.name}”?</DialogTitle>
-            <DialogDescription>
-              {(members.get(confirmDelete ?? '') ?? []).length} items leave the store. The items stay in the table.
-              You can undo this.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setConfirmDelete(null)}>Cancel</Button>
-            <Button variant="destructive" onClick={() => { p.onDelete(confirmDelete!); setConfirmDelete(null) }}>Delete</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
+  )
+}
+
+/** Confirm deleting a store: its items leave it, they stay in the table. */
+export function StoreDeleteDialog({ store, count, onCancel, onConfirm }: {
+  store: Store | undefined
+  count: number
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  return (
+    <Dialog open={!!store} onOpenChange={(o) => { if (!o) onCancel() }}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Delete store “{store?.name}”?</DialogTitle>
+          <DialogDescription>
+            {count} item{count === 1 ? '' : 's'} leave the store. The items stay in the table. You can undo this.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+          <Button variant="destructive" onClick={onConfirm}>Delete</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
 

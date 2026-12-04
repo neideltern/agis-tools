@@ -7,9 +7,15 @@ number in column A. Rows above the first header (sheet-wide scripts,
 titles, blank rows) are skipped.
 
 Usage: .venv/bin/python scripts/extract.py [path/to/file.xlsx]
+
+Without a path it uses the file named in data/current.json (the current source
+version, kept in git), or the bundled v10.3 file.
+server.py imports extract() to read uploaded files and to rebuild
+data/source.json when it is missing or older than data/current.json.
 """
 import datetime
 import hashlib
+import io
 import json
 import re
 import sys
@@ -20,6 +26,7 @@ import openpyxl
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_XLSX = ROOT / "data/raw/Categorized AIO Command List v10.3 - LIGHT.xlsx"
 OUT = ROOT / "data/source.json"
+CURRENT = ROOT / "data/current.json"  # {"file": "<name in data/raw>", "sha256": ...}
 
 # Sheets shown as tabs, in this order. Sheets not listed are skipped
 # (CHEATS, UPGRADE, TELEPORT hold scripts, not items).
@@ -49,10 +56,22 @@ def is_num(v):
     return v is not None and cell_str(v).isdigit()
 
 
-def main():
-    src = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_XLSX
-    data = src.read_bytes()
-    wb = openpyxl.load_workbook(src, read_only=True, data_only=True)
+def current_xlsx():
+    """The source version in use: data/current.json, else the bundled file."""
+    if CURRENT.exists():
+        return ROOT / "data/raw" / json.loads(CURRENT.read_text())["file"]
+    return DEFAULT_XLSX
+
+
+def extract(data: bytes, file_name: str) -> dict:
+    """Read the workbook bytes and return the source table. Raises ValueError for a wrong file."""
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception as e:  # not a zip / not an xlsx
+        raise ValueError(f"not an .xlsx file ({e.__class__.__name__})")
+    missing = [n for n in SHEETS if n not in wb.sheetnames]
+    if missing:
+        raise ValueError("not the AIO command list: missing sheets " + ", ".join(missing))
 
     sheets = []
     for name in SHEETS:
@@ -109,19 +128,31 @@ def main():
             "categories": categories,
             "items": items,
         })
-        print(f"{name:10} items={len(items):5} sections={section} categories={len(categories)} "
+        log(f"{name:10} items={len(items):5} sections={section} categories={len(categories)} "
               f"withId={sum(1 for it in items if it['tweakId'])} cols={columns}")
 
-    out = {
+    return {
         "meta": {
-            "file": src.name,
+            "file": file_name,
             "sha256": hashlib.sha256(data).hexdigest(),
             "extractedAt": datetime.datetime.now().isoformat(timespec="seconds"),
         },
         "sheets": sheets,
     }
+
+
+def log(msg):
+    print(msg, file=sys.stderr)
+
+
+def write_source(out: dict):
     OUT.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")))
-    print("wrote", OUT, f"{OUT.stat().st_size // 1024} KB")
+    log(f"wrote {OUT} {OUT.stat().st_size // 1024} KB")
+
+
+def main():
+    src = Path(sys.argv[1]) if len(sys.argv) > 1 else current_xlsx()
+    write_source(extract(src.read_bytes(), src.name))
 
 
 if __name__ == "__main__":
