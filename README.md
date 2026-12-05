@@ -75,11 +75,22 @@ Browser storage can be cleared by the browser. Export your changes to keep a cop
     (cd app && npm install && npm run build) # builds the UI into web/dist
     .venv/bin/python server.py               # http://localhost:8765, builds data/source.json if needed
 
+**Local network.** The server listens on all network interfaces. At start it finds this computer's IP
+on the local network and prints the address for other devices (phone, tablet, another computer):
+
+    AGIS item curator: http://localhost:8765
+      on the local network: http://192.168.1.20:8765
+
+The IP is found again at each start, so it follows the computer to another network.
+`server.py 8765 --local` keeps it to this computer. On macOS, allow incoming connections for Python
+if the firewall asks. Each device keeps its own changes in its browser: move them with
+Data → Export changes / Import changes.
+
 `scripts/extract.py [file.xlsx]` writes `data/source.json` by hand (default: the file in `data/current.json`).
 
 To change the UI, keep `server.py` running and start Vite with hot reload:
 
-    cd app && npm run dev                    # http://localhost:5173, proxies /api and /data to :8765
+    cd app && npm run dev                    # http://localhost:5173 (and the Network address), proxies to :8765
 
 Note: the dev server (port 5173) and the built UI (port 8765) are different origins,
 so each has its own browser storage. Use Export / Import changes to move data between them.

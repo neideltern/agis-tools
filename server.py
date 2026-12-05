@@ -14,11 +14,14 @@ Source files in data/raw are never changed: a new version is added next to them 
 data/current.json points to it. data/current.json and data/source-update.json are kept in git,
 so after `git pull` on another computer the server rebuilds data/source.json from the new file.
 
-Usage: .venv/bin/python server.py [port]
+Usage: .venv/bin/python server.py [port] [--local]
+  Listens on all network interfaces, so other devices on the same network can open it at
+  http://<this computer's IP>:<port>. The address is found at start and printed. --local: this computer only.
 """
 import datetime
 import hashlib
 import io
+import socket
 import json
 import sys
 import threading
@@ -330,10 +333,28 @@ class Handler(SimpleHTTPRequestHandler):
         return self.send_bytes(export_json(st), "application/json", f"agis-modified-{ts}.json")
 
 
+def lan_ip():
+    """The IP of this computer on the local network (the interface with the default route), or None."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("10.255.255.255", 1))  # UDP: nothing is sent, it only picks the outgoing interface
+            ip = s.getsockname()[0]
+        except OSError:
+            return None
+    return None if ip.startswith("127.") else ip
+
+
 if __name__ == "__main__":
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+    sys.stdout.reconfigure(line_buffering=True)  # show the addresses at once, also when piped
+    args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    local = "--local" in sys.argv
+    port = int(args[0]) if args else 8765
     ensure_source()
     if not SOURCE.exists():
         print("no source table yet: open the UI and upload the AIO command list .xlsx")
+    server = ThreadingHTTPServer(("127.0.0.1" if local else "0.0.0.0", port), Handler)
     print(f"AGIS item curator: http://localhost:{port}")
-    ThreadingHTTPServer(("127.0.0.1", port), Handler).serve_forever()
+    if not local:
+        ip = lan_ip()
+        print(f"  on the local network: http://{ip}:{port}" if ip else "  no local network found (offline?)")
+    server.serve_forever()
