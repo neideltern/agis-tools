@@ -1,4 +1,4 @@
-import { Car, Cpu, Crosshair, Hammer, Layers, MoreHorizontal, Package, Pencil, Plus, Puzzle, Shirt, Store as StoreIcon, Trash2, TrendingUp, type LucideIcon } from 'lucide-react'
+import { Car, Cpu, Crosshair, FileDown, Hammer, Layers, MoreHorizontal, Package, Pencil, Plus, Puzzle, Shirt, Store as StoreIcon, Trash2, TrendingUp, type LucideIcon } from 'lucide-react'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
@@ -33,6 +33,7 @@ interface Props {
   onNewStore: () => void
   onEditStore: (id: string) => void
   onDeleteStore: (id: string) => void
+  onExportStore: (id: string) => void
   footer: ReactNode
 }
 
@@ -156,6 +157,7 @@ function StoreList(p: Props) {
               </DropdownMenuTrigger>
               <DropdownMenuContent side="right" align="start" className="w-40">
                 <DropdownMenuItem onClick={() => p.onEditStore(s.id)}><Pencil />Edit…</DropdownMenuItem>
+                <DropdownMenuItem disabled={!s.count} onClick={() => p.onExportStore(s.id)}><FileDown />Export CSV</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem variant="destructive" onClick={() => p.onDeleteStore(s.id)}><Trash2 />Delete…</DropdownMenuItem>
               </DropdownMenuContent>

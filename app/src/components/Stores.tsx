@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Globe, ListFilter, Pencil, Plus, ShieldAlert, Store as StoreIcon, Trash2 } from 'lucide-react'
+import { FileDown, Globe, ListFilter, Pencil, Plus, ShieldAlert, Store as StoreIcon, Trash2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty'
 import { Button } from '@/components/ui/button'
@@ -127,6 +127,7 @@ interface PageProps {
   onOpen: (id: string) => void
   onEdit: (id: string) => void
   onDelete: (id: string) => void
+  onExport: (id: string) => void
 }
 
 /** Overview of every store. A store opens like a category: its items in the table. */
@@ -180,6 +181,8 @@ export function StoresPage(p: PageProps) {
                   <span className="mr-auto text-sm tabular-nums">{ids.length} item{ids.length === 1 ? '' : 's'}</span>
                   <Button variant="ghost" size="sm" onClick={() => p.onOpen(id)}><ListFilter />Open</Button>
                   <Button variant="ghost" size="sm" onClick={() => p.onEdit(id)}><Pencil />Edit</Button>
+                  <Button variant="ghost" size="icon-sm" title="Export CSV" aria-label={`${s.name}: export CSV`}
+                    disabled={!ids.length} onClick={() => p.onExport(id)}><FileDown /></Button>
                   <Button variant="ghost" size="icon-sm" className="text-destructive" title="Delete store"
                     onClick={() => p.onDelete(id)}><Trash2 /></Button>
                 </div>
@@ -247,7 +250,7 @@ export function StoreSelect({ value, stores, onChange, className, size = 'sm' }:
 export function StoreAssignDialog({ open, onOpenChange, count, stores, current, state, index, onSubmit, onCreate }: {
   open: boolean
   onOpenChange: (o: boolean) => void
-  count: number
+  count: { shown: number; total: number } // selected on screen (with group members and duplicates out of view)
   stores: ReturnType<typeof storeOptions>
   current: string | null // store shared by all selected items
   state: CurationState
@@ -275,7 +278,9 @@ function StoreAssignForm({ onOpenChange, count, stores, current, state, index, o
   return (
     <form className="grid gap-3" onSubmit={(e) => { e.preventDefault(); if (value) assign(value) }}>
       <DialogHeader>
-        <DialogTitle>Store for {count} item{count === 1 ? '' : 's'}</DialogTitle>
+        <DialogTitle>
+          Store for {count.shown} <span className="font-normal text-muted-foreground">({count.total})</span> item{count.total === 1 ? '' : 's'}
+        </DialogTitle>
         <DialogDescription>An item belongs to one store. Items in another store are moved. Double-click a store to assign at once.</DialogDescription>
       </DialogHeader>
       {stores.length > 6 && (

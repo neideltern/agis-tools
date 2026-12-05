@@ -98,7 +98,7 @@ so each has its own browser storage. Use Export / Import changes to move data be
 Code map: `app/src/lib/curation.ts` (load, undo, save, re-map on a new source version),
 `app/src/lib/storage.ts` (localStorage, transfer files), `app/src/lib/sourceUpdate.ts` (item keys,
 source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, first run), `app/src/lib/filters.ts` (tiers, filters, search syntax),
-`app/src/lib/view.ts` (sort, groups), `app/src/components/`, `app/src/App.tsx`.
+`app/src/lib/view.ts` (sort, groups), `app/src/lib/storeCsv.ts` (store CSV), `app/src/components/`, `app/src/App.tsx`.
 
 ## Use
 
@@ -113,10 +113,16 @@ source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, 
   hide items in a store, iconic items) and **Columns** are on the right.
   The footer shows how many items are shown, active, hidden, duplicates and groups.
 - Click a row to select it, Shift+click to select a range, header checkbox = all visible.
-- Bulk bar: × (clear selection), Hide / Restore, Group… / Leave group, Duplicates… / Not a duplicate,
+- Bulk bar: × (clear selection), Hide / Restore, Group / Leave group, Duplicates… / Not a duplicate,
   and **Edit…**: Store…, Custom tags… or any field of the sheet.
   On narrow screens the bar keeps one row and shows icons only (hover for the name).
-  Groups are collapsed by default; click the arrow to expand one.
+  **Group** makes a group at once, named after the items (groups already in the selection are merged
+  into the first one, which keeps its name); click the group name to rename it.
+  Groups are collapsed by default; click the arrow to expand one. The group counter reads `12 (14)`:
+  members shown with the current search, filters and display options (members in the whole group).
+  Duplicates nest under their main item the same way: the main has an arrow and a `2 (3)` counter
+  of its duplicates, collapsed by default, and the duplicate rows keep their red tint. They are in the
+  table only with **Display → Duplicates** on; a duplicate whose main is filtered out stands alone.
   Each action shows a toast with Undo.
 - **Edit fields**: double-click a cell, then Enter to save or Esc to cancel. The ↺ button in the
   editor returns the source value. Every column can be edited except TWEAKDB ID and COMMAND
@@ -138,10 +144,17 @@ source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, 
   it is made from the items in the store (sheet / sub-category with counts; "Mixed" when
   the items come from more than one sheet). The ⋯ button of a store (on hover) has Edit… and
   Delete… (items stay in the table).
+  **Export CSV** (in the ⋯ menu, on the store card, or at the top of an open store) downloads
+  `agis-store-<name>.csv` with the items of that store only, edits applied: SHEET, CATEGORY, NAME,
+  TWEAKDB ID, STATUS (active / hidden / duplicate), CUSTOM TAGS, GROUP, the other source columns
+  (a mixed store gets the columns of all its sheets) and COMMAND. UTF-8 with a BOM, so Excel opens it right.
   Click a store to open its items: the table of the store, with its own search and filters
   (kept per store and sheet). A store with items from more than one sheet has a sheet switcher.
 - **Store column**: a dropdown in each row puts the item in one store or takes it out.
   Bulk bar → Edit… → **Store…** does the same for all selected items, or creates a new store with them.
+  A main item takes all its duplicates along, and a fully selected group (its header checkbox) all its
+  members, also those the search, filters or display options keep out of view. The bulk bar and the
+  Store dialog show this as `3 (7)`: selected on screen (with those out of view); the toast says how many.
   The Store filter shows items of one store, of any store or with no store.
   **Display → Hide items in a store** hides items that already have a store (what is left to sort).
   It is not applied while the Store filter is set to a store or to "In any store".
@@ -152,7 +165,7 @@ source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, 
   The Custom tags filter shows items with any of the chosen tags, or with no tags.
 - **Columns** menu: show or hide columns (per sheet; COMMAND is hidden by default), reset widths.
   Drag the right edge of a column header to resize it. Widths are kept per sheet.
-- Keys: `/` search, `Esc` clear selection, `⌘Z` undo.
+- Keys: `/` search, `Esc` clear selection, `⌘Z` undo; with items selected, `G` Group and `D` Duplicates… (any keyboard layout).
 
 If a new .xlsx version moves rows, the `SHEET:row` ids change. Export the changes
 before you extract the new version, then import them: they are matched by TweakDB ID.

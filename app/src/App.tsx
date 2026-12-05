@@ -1,11 +1,12 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, Pencil, Search, SearchX, Store as StoreIcon, Undo2, X } from 'lucide-react'
+import { ChevronRight, FileDown, Pencil, Search, SearchX, Store as StoreIcon, Undo2, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { BulkBar } from '@/components/BulkBar'
 import { ColumnsMenu } from '@/components/ColumnsMenu'
 import { BulkTagsDialog, pickColor, type TagActions } from '@/components/Tags'
 import { StoreAssignDialog, StoreDeleteDialog, StoreDialog, storeOptions, StoresPage, type StoreDraft } from '@/components/Stores'
 import { DataMenu } from '@/components/DataMenu'
+import { downloadStoreCsv } from '@/lib/storeCsv'
 import { BulkEditDialog, DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
 import { AppSidebar } from '@/components/AppSidebar'
 import { cn, titleCase } from '@/lib/utils'
@@ -28,7 +29,6 @@ import { EMPTY_FILTERS, type Filters, type Item, type Sheet } from '@/lib/types'
 import { buildView, columnsFor, columnWidth, hideStoredActive, viewCounts } from '@/lib/view'
 
 type DialogState =
-  | { kind: 'group'; ids: string[]; involved: string[]; defaultName: string }
   | { kind: 'rename'; gid: string }
   | { kind: 'dup'; ids: string[]; defaultMain: string }
   | { kind: 'edit'; ids: string[]; column?: string }
@@ -88,9 +88,9 @@ export default function App() {
   // tab counters: what each sheet / category would show with the current search, filters and toggles
   const counts = useMemo(() => {
     const m = new Map<string, ReturnType<typeof viewCounts>>()
-    if (source && index) for (const s of source.sheets) m.set(s.name, viewCounts(s, state, index, prefs, deferredQuery, expandedMains))
+    if (source && index) for (const s of source.sheets) m.set(s.name, viewCounts(s, state, index, prefs, deferredQuery))
     return m
-  }, [source, state, index, prefs, deferredQuery, expandedMains])
+  }, [source, state, index, prefs, deferredQuery])
   const catItems = useMemo(() => {
     if (!sheet) return []
     if (storeSel) return sheet.items.filter((it) => state.storeOf?.[it.id] === storeSel)
@@ -101,11 +101,11 @@ export default function App() {
   const clearSel = useCallback(() => { setSelected(new Set()); lastClicked.current = null }, [])
 
   // keep the selection to items on screen: anything a filter, a toggle or a tab change hides is dropped,
-  // so bulk actions never touch items the user cannot see (members of a collapsed group stay selectable)
+  // so bulk actions never touch items the user cannot see (members of a collapsed group and duplicates of
+  // a collapsed main are in view.order, so they stay selectable)
   useEffect(() => {
     if (!view) return
     const onScreen = new Set(view.order)
-    for (const r of view.rows) if (r.type === 'group' && r.collapsed) r.memberIds.forEach((id) => onScreen.add(id))
     setSelected((prev) => {
       if ([...prev].every((id) => onScreen.has(id))) return prev
       return new Set([...prev].filter((id) => onScreen.has(id)))
@@ -225,14 +225,23 @@ export default function App() {
     notify(`${on ? 'Hidden' : 'Restored'}: ${plural(n, 'item')}`)
   }
 
-  const openGroup = () => {
+  /**
+   * Group the selection at once, no dialog. Groups the selection touches are merged into the first of them
+   * (its name is kept); a new group is named after the items. Rename: click the group name; Undo: the toast.
+   */
+  const groupSelected = () => {
     const involved = [...new Set(ids.map((id) => index.memberOf.get(id)).filter((g): g is string => !!g))]
     const all = [...new Set([...involved.flatMap((g) => state.groups[g].members), ...ids])]
-    const items = all.map((id) => index.byId.get(id)!).sort((a, b) => a.row - b.row)
-    setDialog({
-      kind: 'group', ids: items.map((it) => it.id), involved,
-      defaultName: involved.length ? state.groups[involved[0]].name : commonName(items.map((it) => nameOf(it, sheet))),
+    const members = all.map((id) => index.byId.get(id)!).sort((a, b) => a.row - b.row).map((it) => it.id)
+    const name = involved.length ? state.groups[involved[0]].name
+      : commonName(members.map((id) => nameOf(index.byId.get(id)!, sheet))) || 'Group'
+    mutate((d) => {
+      for (const g of involved) delete d.groups[g]
+      d.groups[involved[0] ?? newGroupId()] = { name, sheet: sheet.name, members }
     })
+    clearSel()
+    notify(involved.length > 1 ? `Groups merged into "${name}": ${plural(members.length, 'item')}`
+      : `Group "${name}": ${plural(members.length, 'item')}`)
   }
 
   const ungroupSelected = () => {
@@ -274,25 +283,45 @@ export default function App() {
     })
   }
 
+  /**
+   * Items a store action applies to. A main item brings all its duplicates, and a fully selected group
+   * (bulk only) all its members, also those the search, filters or display options keep out of view.
+   */
+  const storeTargets = (targets: string[], groups: boolean) => {
+    const sel = new Set(targets)
+    const out = new Set(targets)
+    if (groups && view) {
+      for (const r of view.rows) {
+        if (r.type !== 'group' || !r.memberIds.every((id) => sel.has(id))) continue
+        for (const m of state.groups[r.gid]?.members ?? []) if (index.byId.has(m)) out.add(m)
+      }
+    }
+    for (const id of [...out]) for (const d of index.dupsOf.get(id) ?? []) out.add(d)
+    return { ids: [...out], extra: out.size - sel.size }
+  }
+  const outOfView = (n: number) => (n ? ` (${n} not shown: group members or duplicates)` : '')
+
   /** Put items in a store (null: take them out). One store per item. */
-  const assignStore = (targets: string[], storeId: string | null) => {
+  const assignStore = (targets: string[], storeId: string | null, groups = true) => {
+    const { ids: all, extra } = storeTargets(targets, groups)
     mutate((d) => {
-      for (const id of targets) {
+      for (const id of all) {
         if (storeId) d.storeOf[id] = storeId
         else delete d.storeOf[id]
       }
     })
     const name = storeId ? state.stores[storeId]?.name : null
-    notify(name ? `${plural(targets.length, 'item')} → ${name}` : `${plural(targets.length, 'item')} removed from the store`)
+    notify((name ? `${plural(all.length, 'item')} → ${name}` : `${plural(all.length, 'item')} removed from the store`) + outOfView(extra))
   }
 
-  const createStore = (draft: StoreDraft, assign: string[] = []) => {
+  const createStore = (draft: StoreDraft, targets: string[] = []) => {
     const sid = newStoreId()
+    const { ids: assign, extra } = storeTargets(targets, true)
     mutate((d) => {
       d.stores[sid] = { ...draft, createdAt: new Date().toISOString() }
       for (const id of assign) d.storeOf[id] = sid
     })
-    notify(`Store "${draft.name}" created${assign.length ? ` with ${plural(assign.length, 'item')}` : ''}`)
+    notify(`Store "${draft.name}" created${assign.length ? ` with ${plural(assign.length, 'item')}${outOfView(extra)}` : ''}`)
     return sid
   }
 
@@ -301,6 +330,10 @@ export default function App() {
   const updateStore = (sid: string, d: StoreDraft) => {
     mutate((x) => { if (x.stores[sid]) x.stores[sid] = { ...x.stores[sid], ...d } })
     notify(`Store "${d.name}" saved`)
+  }
+  const exportStoreCsv = (sid: string) => {
+    const n = downloadStoreCsv(sid, state, index, source)
+    toast(`Exported "${state.stores[sid]?.name}" as CSV (${plural(n, 'item')})`)
   }
   const deleteStore = (sid: string) => {
     const name = state.stores[sid]?.name
@@ -413,6 +446,7 @@ export default function App() {
           onNewStore={() => setStoreDlg({ kind: 'new' })}
           onEditStore={(id) => setStoreDlg({ kind: 'edit', id })}
           onDeleteStore={(id) => setStoreDlg({ kind: 'delete', id })}
+          onExportStore={exportStoreCsv}
           footer={<SaveIndicator status={cur.status} />}
         />
         <SidebarInset className="min-w-0 overflow-hidden">
@@ -430,6 +464,9 @@ export default function App() {
               )}
             </nav>
             <div className="ml-auto flex items-center gap-1">
+              {storeSel && storeItemIds.length > 0 && (
+                <Button variant="ghost" size="sm" onClick={() => exportStoreCsv(storeSel)}><FileDown />Export CSV</Button>
+              )}
               <Tooltip>
                 <TooltipTrigger render={<Button variant="ghost" size="sm" disabled={!cur.canUndo} onClick={undo} />}>
                   <Undo2 />Undo
@@ -456,6 +493,7 @@ export default function App() {
                 onOpen={openStore}
                 onEdit={(id) => setStoreDlg({ kind: 'edit', id })}
                 onDelete={(id) => setStoreDlg({ kind: 'delete', id })}
+                onExport={exportStoreCsv}
               />
             </div>
           ) : storeSel && !storeItemIds.length ? (
@@ -522,7 +560,6 @@ export default function App() {
                 state={state}
                 index={index}
                 selected={selected}
-                expandedMains={expandedMains}
                 sort={prefs.sort}
                 onSort={onSort}
                 onRowClick={onRowClick}
@@ -540,7 +577,7 @@ export default function App() {
                 widths={columns.map((c) => columnWidth(sheet, prefs, c))}
                 onResize={(key, w) => setPrefs((p) => ({ widths: { ...p.widths, [sheet.name]: { ...p.widths?.[sheet.name], [key]: w } } }))}
                 stores={stores}
-                onStore={(id, sid) => assignStore([id], sid)}
+                onStore={(id, sid) => assignStore([id], sid, false)}
                 tagActions={tagActions}
                 empty={
                   <Empty className="py-16">
@@ -573,6 +610,7 @@ export default function App() {
               </footer>
                 <BulkBar
                   count={ids.length}
+                  total={storeTargets(ids, true).ids.length}
                   canHide={ids.some((id) => !state.hidden[id])}
                   canUnhide={ids.some((id) => !!state.hidden[id])}
                   canGroup={ids.length >= 2}
@@ -581,7 +619,7 @@ export default function App() {
                   canUndup={ids.some((id) => !!state.duplicates[id] || index.dupsOf.has(id))}
                   onHide={() => hide(true)}
                   onUnhide={() => hide(false)}
-                  onGroup={openGroup}
+                  onGroup={groupSelected}
                   onUngroup={ungroupSelected}
                   onDup={openDup}
                   onUndup={undupSelected}
@@ -598,34 +636,15 @@ export default function App() {
 
 
       <GroupNameDialog
-        open={dialog?.kind === 'group' || dialog?.kind === 'rename'}
+        open={dialog?.kind === 'rename'}
         onOpenChange={(o) => { if (!o) setDialog(null) }}
-        title={
-          dialog?.kind === 'rename' ? 'Rename group'
-            : dialog?.kind === 'group' ? `${dialog.involved.length ? 'Merge into one group' : 'New group'} (${dialog.ids.length})` : ''
-        }
-        description={
-          dialog?.kind === 'group' && dialog.involved.length
-            ? `These groups will be merged: ${dialog.involved.map((g) => state.groups[g]?.name).join(', ')}.` : undefined
-        }
-        defaultName={
-          dialog?.kind === 'rename' ? (state.groups[dialog.gid]?.name ?? '') : dialog?.kind === 'group' ? dialog.defaultName : ''
-        }
-        items={dialog?.kind === 'group' ? toDialogItems(dialog.ids) : undefined}
-        submitLabel={dialog?.kind === 'rename' ? 'Save' : 'Group'}
+        title="Rename group"
+        defaultName={dialog?.kind === 'rename' ? (state.groups[dialog.gid]?.name ?? '') : ''}
+        submitLabel="Save"
         onSubmit={(name) => {
-          if (dialog?.kind === 'rename') {
-            const gid = dialog.gid
-            mutate((d) => { if (d.groups[gid]) d.groups[gid].name = name })
-          } else if (dialog?.kind === 'group') {
-            const { ids: members, involved } = dialog
-            mutate((d) => {
-              for (const g of involved) delete d.groups[g]
-              d.groups[involved[0] ?? newGroupId()] = { name, sheet: sheet.name, members }
-            })
-            clearSel()
-            notify(`Group "${name}": ${plural(members.length, 'item')}`)
-          }
+          if (dialog?.kind !== 'rename') return
+          const gid = dialog.gid
+          mutate((d) => { if (d.groups[gid]) d.groups[gid].name = name })
         }}
       />
 
@@ -643,7 +662,6 @@ export default function App() {
             // anything that pointed at a now-duplicate points at the new main
             for (const [x, m] of Object.entries(d.duplicates)) if (sel.has(m) && m !== main) d.duplicates[x] = main
           })
-          setExpandedMains((prev) => new Set(prev).add(main))
           clearSel()
           notify(`Marked ${plural(sel.size - 1, 'duplicate')}`)
         }}
@@ -675,11 +693,11 @@ export default function App() {
       <StoreAssignDialog
         open={dialog?.kind === 'store'}
         onOpenChange={(o) => { if (!o) setDialog((d) => (d?.kind === 'store' ? null : d)) }}
-        count={dialog?.kind === 'store' ? dialog.ids.length : 0}
+        count={dialog?.kind === 'store' ? { shown: dialog.ids.length, total: storeTargets(dialog.ids, true).ids.length } : { shown: 0, total: 0 }}
         stores={stores}
         current={(() => {
           if (dialog?.kind !== 'store') return null
-          const set = new Set(dialog.ids.map((id) => state.storeOf?.[id] ?? ''))
+          const set = new Set(storeTargets(dialog.ids, true).ids.map((id) => state.storeOf?.[id] ?? ''))
           return set.size === 1 ? [...set][0] || null : null
         })()}
         state={state}
@@ -690,7 +708,7 @@ export default function App() {
       <StoreDialog
         open={dialog?.kind === 'newStore'}
         onOpenChange={(o) => { if (!o) setDialog(null) }}
-        categories={dialog?.kind === 'newStore' ? storeCategories(dialog.ids, index) : []}
+        categories={dialog?.kind === 'newStore' ? storeCategories(storeTargets(dialog.ids, true).ids, index) : []}
         onSubmit={(d) => { if (dialog?.kind === 'newStore') createStore(d, dialog.ids) }}
       />
       <StoreDialog

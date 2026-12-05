@@ -7,7 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { editableColumns, nameOf, type Index } from '@/lib/curation'
 import { tierOf } from '@/lib/filters'
-import { cellValue, MIN_WIDTH, type Column, type DisplayRow } from '@/lib/view'
+import { cellValue, MIN_WIDTH, type Column, type Count, type DisplayRow } from '@/lib/view'
 import { StoreSelect, type storeOptions } from '@/components/Stores'
 import { TagCell, type TagActions } from '@/components/Tags'
 import { TierBadge, TierDot } from '@/components/Tier'
@@ -26,7 +26,6 @@ interface Props {
   state: CurationState
   index: Index
   selected: Set<string>
-  expandedMains: Set<string>
   sort: SortState
   onSort: (key: string) => void
   onRowClick: (id: string, shift: boolean) => void
@@ -155,9 +154,7 @@ export function ItemTable(p: Props) {
                         {row.collapsed ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
                       </button>
                       <button className="font-semibold hover:underline" onClick={() => p.onGroupRename(row.gid)}>{row.name}</button>
-                      <span className="text-xs text-muted-foreground">
-                        {row.total} items{row.total > row.inView && ` · ${row.total - row.inView} outside the filter`}
-                      </span>
+                      <CountLabel count={row.count} noun="item" />
                       <div className="ml-auto flex gap-1">
                         <Button variant="ghost" size="xs" onClick={() => p.onGroupRename(row.gid)}><Pencil />Rename</Button>
                         <Button variant="ghost" size="xs" className="text-destructive" onClick={() => p.onGroupUngroup(row.gid)}><Ungroup />Ungroup</Button>
@@ -173,12 +170,12 @@ export function ItemTable(p: Props) {
                 item={row.item}
                 inGroup={row.inGroup}
                 underMain={row.underMain}
+                dups={row.dups}
                 sheet={p.sheet}
                 columns={p.columns}
                 state={p.state}
                 index={p.index}
                 selected={p.selected.has(row.item.id)}
-                expanded={p.expandedMains.has(row.item.id)}
                 onRowClick={p.onRowClick}
                 onToggleMain={p.onToggleMain}
                 stores={p.stores}
@@ -207,12 +204,12 @@ interface RowProps {
   item: Item
   inGroup: boolean
   underMain: boolean
+  dups?: Count & { collapsed: boolean }
   sheet: Sheet
   columns: Column[]
   state: CurationState
   index: Index
   selected: boolean
-  expanded: boolean
   onRowClick: (id: string, shift: boolean) => void
   onToggleMain: (id: string) => void
   stores: StoreOpts
@@ -317,7 +314,7 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
               'relative truncate border-b px-3',
               c.kind === 'num' && 'text-muted-foreground tabular-nums',
               c.kind === 'name' && 'font-medium',
-              c.kind === 'name' && (r.inGroup || r.underMain) && 'pl-7',
+              c.kind === 'name' && (r.inGroup && r.underMain ? 'pl-12' : (r.inGroup || r.underMain) && 'pl-7'),
               (c.kind === 'tid' || c.kind === 'cmd') && 'font-mono text-xs',
               c.kind === 'cmd' && 'text-muted-foreground',
               dimmed && c.kind !== 'num' && 'opacity-50',
@@ -326,8 +323,16 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
             )}
           >
             {c.kind === 'name' && r.underMain && <CornerDownRight className="mr-1 inline size-3.5 text-muted-foreground" />}
+            {c.kind === 'name' && r.dups && (
+              <button data-no-row onClick={() => r.onToggleMain(it.id)} disabled={!r.dups.shown}
+                aria-label={r.dups.collapsed ? 'Show duplicates' : 'Hide duplicates'}
+                className="mr-1 -ml-1 inline-flex align-[-3px] text-muted-foreground hover:text-foreground disabled:opacity-30">
+                {r.dups.collapsed || !r.dups.shown ? <ChevronRight className="size-4" /> : <ChevronDown className="size-4" />}
+              </button>
+            )}
             {c.kind === 'name' && <TierDot tier={tier} />}
             {val}
+            {c.kind === 'name' && r.dups && <CountLabel count={r.dups} noun="duplicate" className="ml-2 font-normal" />}
             {editMark}
           </td>
         )
@@ -406,16 +411,18 @@ function Status(r: RowProps) {
           <TooltipContent>{main ? `${nameOf(main, index.sheetOf.get(main.id))} · ${main.tweakId}` : dupOf}</TooltipContent>
         </Tooltip>
       )}
-      {dups && (
-        <Badge
-          variant="secondary"
-          className="cursor-pointer"
-          onClick={() => r.onToggleMain(it.id)}
-          title="Show or hide duplicates"
-        >
-          {r.expanded ? <ChevronDown /> : <ChevronRight />} main · {dups.length} dup{dups.length > 1 ? 's' : ''}
-        </Badge>
-      )}
+      {dups && <Badge variant="secondary">main · {dups.length} dup{dups.length > 1 ? 's' : ''}</Badge>}
     </div>
+  )
+}
+
+/** "12 (14)": shown with the current search, filters and display options (total, regardless of them). */
+function CountLabel({ count, noun, className }: { count: Count; noun: string; className?: string }) {
+  const s = (n: number) => `${n} ${noun}${n === 1 ? '' : 's'}`
+  return (
+    <span className={cn('text-xs text-muted-foreground tabular-nums', className)}
+      title={`${s(count.shown)} shown with the current filters, ${s(count.total)} in all`}>
+      {count.shown} <span className="opacity-60">({count.total})</span>
+    </span>
   )
 }

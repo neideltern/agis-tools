@@ -17,9 +17,15 @@ const ALWAYS_SHOWN = new Set(['#name'])
 
 export const canHideColumn = (key: string) => !ALWAYS_SHOWN.has(key)
 
+/** A count as "shown (total)": shown = with the current search, filters and display; total = regardless of them. */
+export interface Count { shown: number; total: number }
+
 export type DisplayRow =
-  | { type: 'group'; gid: string; name: string; total: number; inView: number; memberIds: string[]; collapsed: boolean }
-  | { type: 'item'; item: Item; inGroup: boolean; underMain: boolean }
+  | { type: 'group'; gid: string; name: string; count: Count; memberIds: string[]; collapsed: boolean }
+  | {
+    type: 'item'; item: Item; inGroup: boolean; underMain: boolean
+    dups?: Count & { collapsed: boolean } // a main item: its duplicates nest under it, like the members of a group
+  }
 
 /** Every column the sheet can show, in display order. */
 export function allColumnsFor(sh: Sheet, prefs: UiPrefs): Column[] {
@@ -75,9 +81,7 @@ export interface ViewResult {
  * passes = search, sheet filters, iconic and "in a store" toggles; shown = hidden / duplicate display.
  * buildView and the tab counters use the same tests, so a counter equals what the tab shows.
  */
-export function viewPredicates(
-  sh: Sheet, st: CurationState, idx: Index, prefs: UiPrefs, query: string, expandedMains: Set<string>,
-) {
+export function viewPredicates(sh: Sheet, st: CurationState, idx: Index, prefs: UiPrefs, query: string) {
   const filters = prefs.filters[sh.name] ?? EMPTY_FILTERS
   const match = makeMatcher(sh, filters, parseQuery(query, sh), st, idx)
   const iconic = prefs.iconic ?? 'all'
@@ -89,18 +93,15 @@ export function viewPredicates(
   }
   const shown = (it: Item) => {
     if (st.hidden[it.id] && !prefs.showHidden) return false
-    const main = st.duplicates[it.id]
-    if (main && !prefs.showDups && !expandedMains.has(main)) return false
+    if (st.duplicates[it.id] && !prefs.showDups) return false
     return true
   }
   return { passes, shown }
 }
 
 /** Items the table would show for the sheet, in total and per category (tab counters). */
-export function viewCounts(
-  sh: Sheet, st: CurationState, idx: Index, prefs: UiPrefs, query: string, expandedMains: Set<string>,
-) {
-  const { passes, shown } = viewPredicates(sh, st, idx, prefs, query, expandedMains)
+export function viewCounts(sh: Sheet, st: CurationState, idx: Index, prefs: UiPrefs, query: string) {
+  const { passes, shown } = viewPredicates(sh, st, idx, prefs, query)
   let total = 0
   const byCat = new Map<string, number>()
   for (const it of sh.items) {
@@ -117,7 +118,7 @@ export function buildView(
   scope?: Set<string>, // only these items (the open store); the footer stats count them too
 ): ViewResult {
   const cur = prefs.cat[sh.name] ?? '*'
-  const { passes } = viewPredicates(sh, st, idx, prefs, query, expandedMains)
+  const { passes, shown } = viewPredicates(sh, st, idx, prefs, query)
   const inCat = sh.items.filter((it) => (cur === '*' || it.category === cur) && (!scope || scope.has(it.id)))
   let items = inCat.filter(passes)
   if (prefs.sort) {
@@ -131,24 +132,36 @@ export function buildView(
     })
   }
 
-  const { shown } = viewPredicates(sh, st, idx, prefs, query, expandedMains)
-
   const rows: DisplayRow[] = []
   const order: string[] = []
   const emitted = new Set<string>()
 
-  const emitItem = (it: Item, inGroup: boolean, underMain = false) => {
+  // Duplicates nest under their main when the main is on screen; otherwise they stand alone.
+  const hosts = new Set(items.filter(shown).map((it) => it.id))
+  const nested = new Map<string, Item[]>() // mainId -> its duplicates on screen, in list order
+  for (const it of items) {
+    const main = st.duplicates[it.id]
+    if (!main || !hosts.has(main) || !shown(it)) continue
+    if (!nested.has(main)) nested.set(main, [])
+    nested.get(main)!.push(it)
+  }
+  const isNested = (it: Item) => hosts.has(st.duplicates[it.id] ?? '')
+
+  /** An item row and, for a main, its duplicates (rows when expanded; selectable either way). */
+  const emitItem = (it: Item, inGroup: boolean) => {
     if (emitted.has(it.id)) return
     emitted.add(it.id)
     if (!shown(it)) return
     order.push(it.id)
-    rows.push({ type: 'item', item: it, inGroup, underMain })
-    const ds = idx.dupsOf.get(it.id)
-    if (ds && expandedMains.has(it.id) && !prefs.showDups) {
-      for (const d of ds) {
-        const di = idx.byId.get(d)
-        if (di) emitItem(di, inGroup, true)
-      }
+    const ds = nested.get(it.id) ?? []
+    const total = idx.dupsOf.get(it.id)?.length ?? 0
+    const collapsed = !expandedMains.has(it.id) // collapsed by default, like groups
+    rows.push({ type: 'item', item: it, inGroup, underMain: false, dups: total ? { shown: ds.length, total, collapsed } : undefined })
+    for (const d of ds) {
+      if (emitted.has(d.id)) continue
+      emitted.add(d.id)
+      order.push(d.id)
+      if (!collapsed) rows.push({ type: 'item', item: d, inGroup, underMain: true })
     }
   }
 
@@ -162,20 +175,22 @@ export function buildView(
   }
 
   for (const it of items) {
-    if (emitted.has(it.id)) continue
+    if (emitted.has(it.id) || isNested(it)) continue
     const gid = idx.memberOf.get(it.id)
     if (!gid) { emitItem(it, false); continue }
     const members = groupMembers.get(gid)!
-    const vis = members.filter(shown)
-    members.forEach((m) => emitted.add(m.id))
-    if (!vis.length) continue
+    const shownCount = members.filter(shown).length // nested duplicates included
+    const top = members.filter((m) => shown(m) && !isNested(m))
+    if (!top.length) { members.forEach((m) => emitted.add(m.id)); continue }
     const collapsed = !prefs.expandedGroups?.[gid] // collapsed by default
     rows.push({
-      type: 'group', gid, name: st.groups[gid].name, total: st.groups[gid].members.length,
-      inView: members.length, memberIds: vis.map((m) => m.id), collapsed,
+      type: 'group', gid, name: st.groups[gid].name, count: { shown: shownCount, total: st.groups[gid].members.length },
+      memberIds: top.map((m) => m.id), collapsed,
     })
-    if (collapsed) { vis.forEach((m) => order.push(m.id)); continue }
-    for (const m of vis) { emitted.delete(m.id); emitItem(m, true) }
+    const before = rows.length
+    for (const m of top) emitItem(m, true)
+    if (collapsed) rows.splice(before) // members (and their duplicates) stay selectable through `order`
+    members.forEach((m) => emitted.add(m.id))
   }
 
   let active = 0, hidden = 0, dups = 0
