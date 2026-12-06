@@ -7,14 +7,14 @@ import {
 } from '@/components/ui/dropdown-menu'
 import type { UiPrefs } from '@/lib/types'
 
-/** Which items the table shows (all sheets): hidden, duplicates, iconic, items already in a store. */
+/** Which items the table shows (all sheets): hidden (or only them), duplicates, iconic, items already in a store. */
 export function DisplayMenu({ prefs, setPrefs, storePaused }: {
   prefs: UiPrefs
   setPrefs: (p: Partial<UiPrefs>) => void
   storePaused: boolean // "Hide items in a store" is on but not applied (Store filter set)
 }) {
-  const n = (prefs.showHidden ? 1 : 0) + (prefs.showDups ? 1 : 0) + ((prefs.iconic ?? 'all') !== 'all' ? 1 : 0)
-    + (prefs.hideStored ? 1 : 0)
+  const n = (prefs.showHidden || prefs.onlyHidden ? 1 : 0) + (prefs.showDups ? 1 : 0) + ((prefs.iconic ?? 'all') !== 'all' ? 1 : 0)
+    + (prefs.hideStored ? 1 : 0) + (prefs.hideGroups ? 1 : 0)
   return (
     <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" className="text-muted-foreground" />}>
@@ -24,8 +24,10 @@ export function DisplayMenu({ prefs, setPrefs, storePaused }: {
       <DropdownMenuContent align="end" className="w-60">
         <DropdownMenuGroup>
           <DropdownMenuLabel>Show</DropdownMenuLabel>
-          <DropdownMenuCheckboxItem closeOnClick={false} checked={!!prefs.showHidden}
+          <DropdownMenuCheckboxItem closeOnClick={false} checked={!!prefs.showHidden || !!prefs.onlyHidden} disabled={!!prefs.onlyHidden}
             onCheckedChange={(on) => setPrefs({ showHidden: !!on })}>Hidden items</DropdownMenuCheckboxItem>
+          <DropdownMenuCheckboxItem closeOnClick={false} checked={!!prefs.onlyHidden}
+            onCheckedChange={(on) => setPrefs({ onlyHidden: !!on })}>Only hidden items</DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem closeOnClick={false} checked={!!prefs.showDups}
             onCheckedChange={(on) => setPrefs({ showDups: !!on })}>Duplicates</DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem closeOnClick={false} checked={!!prefs.hideStored}
@@ -35,6 +37,12 @@ export function DisplayMenu({ prefs, setPrefs, storePaused }: {
               {storePaused && <span className="text-xs text-muted-foreground">Off while the Store filter is set</span>}
             </span>
           </DropdownMenuCheckboxItem>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Layout</DropdownMenuLabel>
+          <DropdownMenuCheckboxItem closeOnClick={false} checked={!!prefs.hideGroups}
+            onCheckedChange={(on) => setPrefs({ hideGroups: !!on })}>Hide grouping</DropdownMenuCheckboxItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>

@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Kbd } from '@/components/ui/kbd'
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel,
-  DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { cn, titleCase } from '@/lib/utils'
 
@@ -63,7 +63,7 @@ export function BulkBar(p: Props) {
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end" className="max-h-[60vh] w-56">
           <DropdownMenuGroup>
-            <DropdownMenuItem onClick={p.onStore}><Store />Store…</DropdownMenuItem>
+            <DropdownMenuItem onClick={p.onStore}><Store />Store…<DropdownMenuShortcut>S</DropdownMenuShortcut></DropdownMenuItem>
             <DropdownMenuItem onClick={p.onTags}><Tags />Custom tags…</DropdownMenuItem>
           </DropdownMenuGroup>
           <DropdownMenuSeparator />
@@ -84,11 +84,11 @@ function Sep() {
 }
 
 /**
- * G: Group, D: Duplicates…, with items selected. By key position (e.code), so they work in any
+ * G: Group, D: Duplicates…, S: Store…, with items selected. By key position (e.code), so they work in any
  * keyboard layout. Not while typing, with a modifier, or while a dialog or menu is open.
  */
 function useBulkKeys(p: Props) {
-  const { count, canGroup, canDup, onGroup, onDup } = p
+  const { count, canGroup, canDup, onGroup, onDup, onStore } = p
   useEffect(() => {
     if (!count) return
     const onKey = (e: KeyboardEvent) => {
@@ -97,14 +97,14 @@ function useBulkKeys(p: Props) {
       if (el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT'
         || (el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'checkbox'))) return
       if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) return
-      const run = e.code === 'KeyG' ? canGroup && onGroup : e.code === 'KeyD' ? canDup && onDup : null
+      const run = e.code === 'KeyG' ? canGroup && onGroup : e.code === 'KeyD' ? canDup && onDup : e.code === 'KeyS' ? onStore : null
       if (!run) return
       e.preventDefault()
       run()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [count, canGroup, canDup, onGroup, onDup])
+  }, [count, canGroup, canDup, onGroup, onDup, onStore])
 }
 
 function Action({ icon: Icon, label, shortcut, secondary, disabled, onClick }: {

@@ -107,9 +107,10 @@ source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, 
   (the TYPE / SLOT / CATEGORY column) or, on the Stores page, the stores.
   The sheet and category counters show how many items the table would show there with the current search, filters
   and display options (hidden and duplicate items count only when shown).
-  `⌘B` or the button in the header collapses the sidebar to icons.
+  `⌘B` or the button in the header collapses the sidebar to icons. Drag the sidebar edge to resize it
+  (the width is kept); a click on the edge collapses it.
 - **Toolbar**: search, one filter button per short column (TIER, TAG…), Store, Custom tags and
-  **Advanced** (group, duplicate and edit state, rules). **Display** (hidden items, duplicates,
+  **Advanced** (group, duplicate and edit state, rules). **Display** (hidden items or only hidden items, duplicates, hide grouping: a flat list with the group name next to each member,
   hide items in a store, iconic items) and **Columns** are on the right.
   The footer shows how many items are shown, active, hidden, duplicates and groups.
 - Click a row to select it, Shift+click to select a range, header checkbox = all visible.
@@ -165,7 +166,8 @@ source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, 
   The Custom tags filter shows items with any of the chosen tags, or with no tags.
 - **Columns** menu: show or hide columns (per sheet; COMMAND is hidden by default), reset widths.
   Drag the right edge of a column header to resize it. Widths are kept per sheet.
-- Keys: `/` search, `Esc` clear selection, `⌘Z` undo; with items selected, `G` Group and `D` Duplicates… (any keyboard layout).
+- Keys: `/` search, `Esc` clear selection, `⌘Z` undo; with items selected, `G` Group, `D` Duplicates… and `S` Store…;
+  with nothing selected, `S` New store (any keyboard layout).
 
 If a new .xlsx version moves rows, the `SHEET:row` ids change. Export the changes
 before you extract the new version, then import them: they are matched by TweakDB ID.

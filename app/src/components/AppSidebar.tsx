@@ -4,10 +4,11 @@ import {
 } from '@/components/ui/dropdown-menu'
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupLabel, SidebarMenu,
-  SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarRail,
+  SidebarMenuAction, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, useSidebar,
 } from '@/components/ui/sidebar'
 import type { Network, Sheet } from '@/lib/types'
-import type { ReactNode } from 'react'
+import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Kbd } from '@/components/ui/kbd'
 import { cn, titleCase } from '@/lib/utils'
 
 /** Distinct icons so sheets can be told apart when the sidebar is collapsed. */
@@ -35,6 +36,7 @@ interface Props {
   onDeleteStore: (id: string) => void
   onExportStore: (id: string) => void
   footer: ReactNode
+  onResize: (width: number) => void
 }
 
 /*
@@ -90,7 +92,7 @@ export function AppSidebar(p: Props) {
       </SidebarContent>
 
       <SidebarFooter className="group-data-[collapsible=icon]:hidden">{p.footer}</SidebarFooter>
-      <SidebarRail />
+      <ResizeRail onResize={p.onResize} />
     </Sidebar>
   )
 }
@@ -134,6 +136,7 @@ function StoreList(p: Props) {
             <span className="grid w-4 place-items-center"><Plus /></span>
             <span className="pl-2">New store</span>
           </SidebarMenuButton>
+          <SidebarMenuBadge><Kbd className="h-4 min-w-4 text-[10px]">S</Kbd></SidebarMenuBadge>
         </SidebarMenuItem>
         <SidebarMenuItem>
           <SidebarMenuButton isActive={p.store === null} onClick={() => p.onStore(null)} className={cn(SUB_BUTTON, 'font-medium')}>
@@ -166,5 +169,61 @@ function StoreList(p: Props) {
         ))}
       </SidebarMenu>
     </>
+  )
+}
+
+export const SIDEBAR_DEFAULT = 240
+const SIDEBAR_MIN = 200
+const SIDEBAR_MAX = 440
+
+/**
+ * The sidebar edge: drag to resize (the width is saved), click to collapse or expand.
+ * While dragging the width is set on the wrapper directly, so the table does not re-render
+ * on every pointer move; it is saved once on release.
+ */
+function ResizeRail({ onResize }: { onResize: (width: number) => void }) {
+  const { state, toggleSidebar } = useSidebar()
+  const moved = useRef(false)
+
+  const start = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (state === 'collapsed' || e.button !== 0) return
+    const wrapper = e.currentTarget.closest<HTMLElement>('[data-slot=sidebar-wrapper]')
+    const panel = e.currentTarget.closest<HTMLElement>('[data-slot=sidebar-container]')
+    if (!wrapper || !panel) return
+    e.preventDefault()
+    const x0 = e.clientX
+    const w0 = panel.getBoundingClientRect().width // the container is exactly --sidebar-width wide
+    let w = w0
+    moved.current = false
+    const move = (ev: PointerEvent) => {
+      if (!moved.current && Math.abs(ev.clientX - x0) < 3) return
+      if (!moved.current) { moved.current = true; document.body.dataset.sidebarResizing = '' }
+      w = Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w0 + ev.clientX - x0)))
+      wrapper.style.setProperty('--sidebar-width', `${w}px`)
+    }
+    const up = () => {
+      window.removeEventListener('pointermove', move)
+      window.removeEventListener('pointerup', up)
+      delete document.body.dataset.sidebarResizing
+      if (moved.current) onResize(w)
+    }
+    window.addEventListener('pointermove', move)
+    window.addEventListener('pointerup', up)
+  }
+
+  return (
+    <button
+      data-sidebar="rail"
+      aria-label="Resize or toggle the sidebar"
+      title="Drag to resize · click to collapse"
+      tabIndex={-1}
+      onPointerDown={start}
+      onClick={() => { if (!moved.current) toggleSidebar(); moved.current = false }}
+      className={cn(
+        'absolute inset-y-0 -right-4 z-20 hidden w-4 -translate-x-1/2 sm:flex',
+        'after:absolute after:inset-y-0 after:start-1/2 after:w-[2px] hover:after:bg-sidebar-border',
+        'cursor-col-resize in-data-[state=collapsed]:cursor-e-resize',
+      )}
+    />
   )
 }

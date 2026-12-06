@@ -1,6 +1,6 @@
 import { memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ChevronDown, ChevronRight, CornerDownRight, Pencil, RotateCcw, Ungroup } from 'lucide-react'
+import { ChevronDown, ChevronRight, CornerDownRight, Group, Pencil, RotateCcw, Ungroup } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -171,6 +171,7 @@ export function ItemTable(p: Props) {
                 inGroup={row.inGroup}
                 underMain={row.underMain}
                 dups={row.dups}
+                group={row.group}
                 sheet={p.sheet}
                 columns={p.columns}
                 state={p.state}
@@ -205,6 +206,7 @@ interface RowProps {
   inGroup: boolean
   underMain: boolean
   dups?: Count & { collapsed: boolean }
+  group?: string
   sheet: Sheet
   columns: Column[]
   state: CurationState
@@ -333,6 +335,11 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
             {c.kind === 'name' && <TierDot tier={tier} />}
             {val}
             {c.kind === 'name' && r.dups && <CountLabel count={r.dups} noun="duplicate" className="ml-2 font-normal" />}
+            {c.kind === 'name' && r.group && (
+              <span className="ml-2 text-xs font-normal text-muted-foreground" title={`In the group "${r.group}"`}>
+                <Group className="mr-0.5 inline size-3 align-[-1px]" />{r.group}
+              </span>
+            )}
             {editMark}
           </td>
         )

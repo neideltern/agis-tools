@@ -143,3 +143,13 @@
     border-right: 1px solid color-mix(in oklch, var(--border) 70%, transparent);
   }
 }
+
+/* no width animation while the sidebar edge is dragged */
+body[data-sidebar-resizing] [data-slot='sidebar-gap'],
+body[data-sidebar-resizing] [data-slot='sidebar-container'] {
+  transition: none;
+}
+body[data-sidebar-resizing] {
+  cursor: col-resize;
+  user-select: none;
+}

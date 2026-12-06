@@ -25,6 +25,7 @@ export type DisplayRow =
   | {
     type: 'item'; item: Item; inGroup: boolean; underMain: boolean
     dups?: Count & { collapsed: boolean } // a main item: its duplicates nest under it, like the members of a group
+    group?: string // group name, when grouping is hidden
   }
 
 /** Every column the sheet can show, in display order. */
@@ -92,7 +93,7 @@ export function viewPredicates(sh: Sheet, st: CurationState, idx: Index, prefs: 
     return match(it)
   }
   const shown = (it: Item) => {
-    if (st.hidden[it.id] && !prefs.showHidden) return false
+    if (prefs.onlyHidden ? !st.hidden[it.id] : st.hidden[it.id] && !prefs.showHidden) return false
     if (st.duplicates[it.id] && !prefs.showDups) return false
     return true
   }
@@ -148,6 +149,10 @@ export function buildView(
   const isNested = (it: Item) => hosts.has(st.duplicates[it.id] ?? '')
 
   /** An item row and, for a main, its duplicates (rows when expanded; selectable either way). */
+  const flatGroup = (it: Item) => {
+    const gid = prefs.hideGroups ? idx.memberOf.get(it.id) : undefined
+    return gid ? st.groups[gid]?.name : undefined
+  }
   const emitItem = (it: Item, inGroup: boolean) => {
     if (emitted.has(it.id)) return
     emitted.add(it.id)
@@ -156,12 +161,12 @@ export function buildView(
     const ds = nested.get(it.id) ?? []
     const total = idx.dupsOf.get(it.id)?.length ?? 0
     const collapsed = !expandedMains.has(it.id) // collapsed by default, like groups
-    rows.push({ type: 'item', item: it, inGroup, underMain: false, dups: total ? { shown: ds.length, total, collapsed } : undefined })
+    rows.push({ type: 'item', item: it, inGroup, underMain: false, dups: total ? { shown: ds.length, total, collapsed } : undefined, group: flatGroup(it) })
     for (const d of ds) {
       if (emitted.has(d.id)) continue
       emitted.add(d.id)
       order.push(d.id)
-      if (!collapsed) rows.push({ type: 'item', item: d, inGroup, underMain: true })
+      if (!collapsed) rows.push({ type: 'item', item: d, inGroup, underMain: true, group: flatGroup(d) })
     }
   }
 
@@ -176,7 +181,7 @@ export function buildView(
 
   for (const it of items) {
     if (emitted.has(it.id) || isNested(it)) continue
-    const gid = idx.memberOf.get(it.id)
+    const gid = prefs.hideGroups ? undefined : idx.memberOf.get(it.id)
     if (!gid) { emitItem(it, false); continue }
     const members = groupMembers.get(gid)!
     const shownCount = members.filter(shown).length // nested duplicates included

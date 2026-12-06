@@ -8,7 +8,7 @@ import { StoreAssignDialog, StoreDeleteDialog, StoreDialog, storeOptions, Stores
 import { DataMenu } from '@/components/DataMenu'
 import { downloadStoreCsv } from '@/lib/storeCsv'
 import { BulkEditDialog, DuplicateDialog, GroupNameDialog, type DialogItem } from '@/components/Dialogs'
-import { AppSidebar } from '@/components/AppSidebar'
+import { AppSidebar, SIDEBAR_DEFAULT } from '@/components/AppSidebar'
 import { cn, titleCase } from '@/lib/utils'
 import { FirstRun, SourceUpdateDialog } from '@/components/SourceUpdate'
 import { DisplayMenu } from '@/components/DisplayMenu'
@@ -46,6 +46,7 @@ export default function App() {
   const [query, setQuery] = useState('')
   const deferredQuery = useDeferredValue(query)
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const hasSel = selected.size > 0
   const [expandedMains, setExpandedMains] = useState<Set<string>>(new Set())
   const [dialog, setDialog] = useState<DialogState>(null)
   const [srcDialog, setSrcDialog] = useState<null | 'update' | 'view'>(null)
@@ -154,10 +155,16 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key === 'z' && !typing) { e.preventDefault(); undo() }
       else if (e.key === 'Escape') { if (typing) el?.blur(); else clearSel() }
       else if (e.key === '/' && !typing) { e.preventDefault(); searchRef.current?.focus() }
+      // S with nothing selected: new store (with items selected, the bulk bar takes S: Store…)
+      else if (e.code === 'KeyS' && !typing && !hasSel && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.repeat
+        && !el?.isContentEditable && !document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]')) {
+        e.preventDefault()
+        setStoreDlg({ kind: 'new' })
+      }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [dialog, undo, clearSel])
+  }, [dialog, undo, clearSel, hasSel])
 
   // the changes were made for another source version (git pull brought a new .xlsx): say what happened
   const { rebind, clearRebind, lastUpdate } = cur
@@ -221,7 +228,7 @@ export default function App() {
         else delete d.hidden[id]
       }
     })
-    if (on && !prefs.showHidden) clearSel()
+    if (on && !prefs.showHidden && !prefs.onlyHidden) clearSel()
     notify(`${on ? 'Hidden' : 'Restored'}: ${plural(n, 'item')}`)
   }
 
@@ -427,7 +434,7 @@ export default function App() {
 
   return (
     <TooltipProvider>
-      <SidebarProvider className="h-svh overflow-hidden" style={{ '--sidebar-width': '15rem' } as React.CSSProperties}>
+      <SidebarProvider className="h-svh overflow-hidden" style={{ '--sidebar-width': `${prefs.sidebarWidth ?? SIDEBAR_DEFAULT}px` } as React.CSSProperties}>
         <AppSidebar
           sheets={source.sheets}
           page={page}
@@ -448,6 +455,7 @@ export default function App() {
           onDeleteStore={(id) => setStoreDlg({ kind: 'delete', id })}
           onExportStore={exportStoreCsv}
           footer={<SaveIndicator status={cur.status} />}
+          onResize={(w) => setPrefs({ sidebarWidth: w === SIDEBAR_DEFAULT ? undefined : w })}
         />
         <SidebarInset className="min-w-0 overflow-hidden">
           <header className="flex h-14 shrink-0 items-center gap-2 px-4">
@@ -586,14 +594,16 @@ export default function App() {
                       <EmptyTitle>No items match</EmptyTitle>
                       <EmptyDescription>
                         Nothing in {openStoreDef ? `${openStoreDef.name} · ${titleCase(sheet.name)}` : curCat === '*' ? titleCase(sheet.name) : titleCase(curCat)} matches
-                        the search, filters and display options.{hiddenHere > 0 && ` ${plural(hiddenHere, 'item')} here ${hiddenHere === 1 ? 'is' : 'are'} hidden or marked as a duplicate.`}
+                        the search, filters and display options.{prefs.onlyHidden ? ' Display shows only hidden items.' : hiddenHere > 0 && ` ${plural(hiddenHere, 'item')} here ${hiddenHere === 1 ? 'is' : 'are'} hidden or marked as a duplicate.`}
                       </EmptyDescription>
                     </EmptyHeader>
                     <EmptyContent className="flex-row justify-center">
                       <Button variant="secondary" size="sm" onClick={() => { setQuery(''); setFilters(EMPTY_FILTERS); if (prefs.iconic !== 'all') setPrefs({ iconic: 'all' }) }}>
                         Clear search and filters
                       </Button>
-                      {hiddenHere > 0 && (
+                      {prefs.onlyHidden ? (
+                        <Button variant="secondary" size="sm" onClick={() => setPrefs({ onlyHidden: false })}>Show all, not only hidden</Button>
+                      ) : hiddenHere > 0 && (
                         <Button variant="secondary" size="sm" onClick={() => setPrefs({ showHidden: true, showDups: true })}>Show hidden and duplicates</Button>
                       )}
                     </EmptyContent>

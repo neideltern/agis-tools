@@ -110,6 +110,8 @@ export interface UiPrefs {
   sheet: string | null
   cat: Record<string, string>
   showHidden: boolean
+  onlyHidden?: boolean // show hidden items only
+  hideGroups?: boolean // flat list: no group rows, members stand alone (with their group name)
   showDups: boolean
   iconic: 'all' | 'hide' | 'only' // iconic items: show all, hide them, or show only them
   hideStored: boolean // hide items that are already in a store
@@ -122,4 +124,5 @@ export interface UiPrefs {
   storeFilters?: Record<string, Filters> // "storeId|SHEET" -> filters of a store's table
   columns: Record<string, Record<string, boolean>> // sheet -> column key -> shown (overrides the default)
   widths: Record<string, Record<string, number>> // sheet -> column key -> width in px
+  sidebarWidth?: number // px; dragged on the sidebar edge
 }
