@@ -126,11 +126,24 @@ export function buildView(
     const { key, dir } = prefs.sort
     const vals = new Map(items.map((it) => [it.id, cellValue(it, key, sh, st, idx)]))
     const numeric = [...vals.values()].every((v) => v === '' || !isNaN(Number(v)))
-    items = [...items].sort((a, b) => {
-      const x = vals.get(a.id)!, y = vals.get(b.id)!
-      const r = numeric ? (Number(x) || 0) - (Number(y) || 0) : String(x).localeCompare(String(y), 'en', { numeric: true })
-      return r * dir || a.row - b.row
-    })
+    const cmp = (x: string | number, y: string | number) =>
+      numeric ? (Number(x) || 0) - (Number(y) || 0) : String(x).localeCompare(String(y), 'en', { numeric: true })
+    if (key === '#name' && !prefs.hideGroups) {
+      // By name with grouping on: a group takes its place by the group's name among the loose items,
+      // and its members are sorted by name inside it.
+      const gidOf = (it: Item) => idx.memberOf.get(it.id) ?? ''
+      const anchor = (it: Item) => { const g = gidOf(it); return g ? st.groups[g]?.name ?? '' : vals.get(it.id)! }
+      const byName = (x: string | number, y: string | number) => String(x).localeCompare(String(y), 'en', { numeric: true })
+      items = [...items].sort((a, b) => {
+        const ga = gidOf(a), gb = gidOf(b)
+        return byName(anchor(a), anchor(b)) * dir
+          || (ga === gb ? 0 : ga && gb ? byName(ga, gb) : ga ? -1 : 1) // same anchor name: groups before loose items
+          || byName(vals.get(a.id)!, vals.get(b.id)!) * dir
+          || a.row - b.row
+      })
+    } else {
+      items = [...items].sort((a, b) => cmp(vals.get(a.id)!, vals.get(b.id)!) * dir || a.row - b.row)
+    }
   }
 
   const rows: DisplayRow[] = []
