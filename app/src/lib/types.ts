@@ -106,6 +106,8 @@ export interface Filters {
 
 export const EMPTY_FILTERS: Filters = { facets: {}, rules: [], group: 'any', dup: 'any', edited: 'any', store: 'any', tags: [] }
 
+export type RowSize = 's' | 'm' | 'l' | 'xl'
+
 export interface UiPrefs {
   sheet: string | null
   cat: Record<string, string>
@@ -125,4 +127,6 @@ export interface UiPrefs {
   columns: Record<string, Record<string, boolean>> // sheet -> column key -> shown (overrides the default)
   widths: Record<string, Record<string, number>> // sheet -> column key -> width in px
   sidebarWidth?: number // px; dragged on the sidebar edge
+  iconBody?: 'F' | 'M' // body of the item icons in the table (default: female)
+  rowSize?: RowSize // row height of the item table (default: s)
 }

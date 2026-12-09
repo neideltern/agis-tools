@@ -30,6 +30,24 @@ into a clean set for the A.G.I.S. stores.
   The .json has `edited` (column names), `original` (source values), `storeId`, `storeName` and
   `customTags` for each item, a `stores` list and the `customTags` definitions.
 
+### Item icons
+
+`data/icons` (kept in git) has an icon for each item that has one: `<TweakDB ID without "Items.">_F.webp`
+(female body) and `_M.webp` (male body), max 160 px, and `index.json` (`{ "<id>": "F" | "M" | "FM" }`).
+Now only clothing items have icons. They come from the A.G.I.S. reskin reports (PNG files `<id>_F.png`, `<id>_M.png`).
+To add or replace icons:
+
+    .venv/bin/python scripts/import_icons.py <folder with PNG icons> [...] [--clean]
+
+The script reads the folders recursively, cuts the empty borders, writes WebP files and the index.
+`--clean` removes icons that are not in the input. A sheet with icons gets the **ICON** column;
+hover an icon to see the female and male icons at full size. Display → Item icons selects the body. Display → Row size sets the row height of the table:
+S 40 px (default), M 48 px, L 56 px, XL 64 px; the icons grow with the rows.
+
+The category column of the sheet (SLOT, TYPE or CATEGORY) is shown in every view, next to TWEAKDB ID.
+A click on its cell opens the list of the sheet's categories: the choice is a manual edit
+(amber mark, Undo), and the item moves to the new category.
+
 ### Move changes to another instance
 
 1. Data → **Export changes…** writes `agis-changes-<date>.json`
@@ -98,7 +116,7 @@ so each has its own browser storage. Use Export / Import changes to move data be
 Code map: `app/src/lib/curation.ts` (load, undo, save, re-map on a new source version),
 `app/src/lib/storage.ts` (localStorage, transfer files), `app/src/lib/sourceUpdate.ts` (item keys,
 source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, first run), `app/src/lib/filters.ts` (tiers, filters, search syntax),
-`app/src/lib/view.ts` (sort, groups), `app/src/lib/storeCsv.ts` (store CSV), `app/src/components/`, `app/src/App.tsx`.
+`app/src/lib/view.ts` (sort, groups), `app/src/lib/icons.ts` (item icons), `app/src/lib/storeCsv.ts` (store CSV), `app/src/components/`, `app/src/App.tsx`.
 
 ## Use
 

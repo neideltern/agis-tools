@@ -1,20 +1,20 @@
-import { memo, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ChevronDown, ChevronRight, CornerDownRight, Group, Pencil, RotateCcw, Ungroup } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { editableColumns, nameOf, type Index } from '@/lib/curation'
 import { tierOf } from '@/lib/filters'
+import { iconBodies, iconUrl, type Body } from '@/lib/icons'
 import { cellValue, MIN_WIDTH, type Column, type Count, type DisplayRow } from '@/lib/view'
 import { StoreSelect, type storeOptions } from '@/components/Stores'
 import { TagCell, type TagActions } from '@/components/Tags'
 import { TierBadge, TierDot } from '@/components/Tier'
 import type { CurationState, Item, Sheet, SortState } from '@/lib/types'
 import { cn } from '@/lib/utils'
-
-const ROW_H = 40
 
 type StoreOpts = ReturnType<typeof storeOptions>
 
@@ -41,6 +41,8 @@ interface Props {
   onStore: (id: string, storeId: string | null) => void
   tagActions: (ids: string[]) => TagActions
   empty?: ReactNode // shown when no row matches
+  rowH: number // row height in px (Display → Row size)
+  iconBody: Body // body of the item icons
 }
 
 type Editing = { id: string; column: string } | null
@@ -50,9 +52,10 @@ export function ItemTable(p: Props) {
   const v = useVirtualizer({
     count: p.rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_H,
+    estimateSize: () => p.rowH,
     overscan: 20,
   })
+  useEffect(() => { v.measure() }, [p.rowH, v]) // new row size: the virtualizer measures the rows again
   const items = v.getVirtualItems()
   const padTop = items[0]?.start ?? 0
   const padBottom = v.getTotalSize() - (items.at(-1)?.end ?? 0)
@@ -144,7 +147,7 @@ export function ItemTable(p: Props) {
             if (row.type === 'group') {
               const all = row.memberIds.every((id) => p.selected.has(id))
               return (
-                <tr key={'g' + row.gid} data-group style={{ height: ROW_H }} className="bg-muted/60">
+                <tr key={'g' + row.gid} data-group style={{ height: p.rowH }} className="bg-muted/60">
                   <td className="border-b pr-2 pl-4">
                     <Checkbox checked={all} onCheckedChange={(on) => p.onSelectMany(row.memberIds, !!on)} aria-label="Select group" />
                   </td>
@@ -182,9 +185,12 @@ export function ItemTable(p: Props) {
                 stores={p.stores}
                 onStore={p.onStore}
                 tagActions={p.tagActions}
+                iconBody={p.iconBody}
+                rowH={p.rowH}
                 editable={editable}
                 editingColumn={editing?.id === row.item.id ? editing.column : null}
                 onStartEdit={(column) => setEditing({ id: row.item.id, column })}
+                onSetCell={(column, value) => { if (value !== undefined) p.onEdit(row.item.id, column, value) }}
                 onEndEdit={(value) => {
                   if (editing && value !== undefined) p.onEdit(editing.id, editing.column, value)
                   setEditing(null)
@@ -217,15 +223,18 @@ interface RowProps {
   stores: StoreOpts
   onStore: (id: string, storeId: string | null) => void
   tagActions: (ids: string[]) => TagActions
+  iconBody: Body
+  rowH: number
   editable: Set<string>
   editingColumn: string | null
   onStartEdit: (column: string) => void
   onEndEdit: (value?: string | null) => void // undefined: cancel
+  onSetCell: (column: string, value?: string | null) => void // undefined: no change, null: back to the source value
 }
 
 /** Source column behind a display column, if it can be edited. */
 function sourceColumn(c: Column, sh: Sheet, editable: Set<string>): string | null {
-  const col = c.kind === 'name' ? sh.nameColumn : c.kind === 'cell' || c.kind === 'tier' ? c.key : null
+  const col = c.kind === 'name' ? sh.nameColumn : c.kind === 'cell' || c.kind === 'tier' || c.kind === 'cat' ? c.key : null
   return col && editable.has(col) ? col : null
 }
 
@@ -240,7 +249,7 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
 
   return (
     <tr
-      style={{ height: ROW_H }}
+      style={{ height: r.rowH }}
       className={cn(
         'group/row cursor-pointer',
         r.selected ? 'bg-muted' : dupOf ? 'bg-destructive/5 hover:bg-destructive/10' : r.inGroup ? 'bg-muted/25 hover:bg-muted/50' : 'hover:bg-muted/50',
@@ -257,6 +266,21 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
         <Checkbox checked={r.selected} className="pointer-events-none" tabIndex={-1} aria-label="Select" />
       </td>
       {r.columns.map((c) => {
+        if (c.kind === 'icon') return <td key={c.key} className={cn('border-b px-1', dimmed && 'opacity-50')}><ItemIcon item={it} body={r.iconBody} size={r.rowH - 8} /></td>
+        if (c.kind === 'cat') {
+          const col = sourceColumn(c, r.sheet, r.editable)
+          const edited = !!col && !!edits && col in edits
+          return (
+            <td key={c.key} data-no-row className={cn('relative border-b px-1.5', dimmed && 'opacity-50', edited && 'bg-amber-500/10')}
+              title={edited ? `Edited by hand. Source value: ${orig?.cells[col!] || '(empty)'}` : undefined}>
+              {col ? (
+                <CategorySelect value={it.cells[col] ?? ''} options={r.sheet.categories} label={c.label}
+                  onChange={(v) => r.onSetCell(col, edited && v === (orig?.cells[col] ?? '') ? null : v)} />
+              ) : String(cellValue(it, c.key, r.sheet, st, r.index))}
+              {edited && <span className="pointer-events-none absolute top-0 right-0 size-0 border-t-[7px] border-l-[7px] border-t-amber-500 border-l-transparent" />}
+            </td>
+          )
+        }
         if (c.kind === 'status') return <td key={c.key} className="border-b px-3" data-no-row><Status {...r} /></td>
         if (c.kind === 'tags') {
           return (
@@ -347,6 +371,50 @@ const ItemRow = memo(function ItemRow(r: RowProps) {
     </tr>
   )
 })
+
+/** Category cell (SLOT, TYPE…): a click opens the list of the sheet's categories; the choice is a manual edit. */
+function CategorySelect({ value, options, label, onChange }: {
+  value: string
+  options: string[]
+  label: string
+  onChange: (v: string) => void
+}) {
+  const opts = options.includes(value) || !value ? options : [...options, value]
+  return (
+    <Select value={value} items={opts.map((o) => ({ value: o, label: o }))} onValueChange={(v) => { if (v != null && v !== value) onChange(String(v)) }}>
+      <SelectTrigger size="sm" aria-label={label}
+        className={cn(
+          'h-8 w-full border-transparent bg-transparent shadow-none hover:bg-muted dark:bg-transparent dark:hover:bg-muted',
+          '[&>svg]:opacity-0 group-hover/row:[&>svg]:opacity-100 aria-expanded:[&>svg]:opacity-100',
+        )}><SelectValue /></SelectTrigger>
+      <SelectContent>
+        {opts.map((o) => <SelectItem key={o} value={o}>{o}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/** Small item icon; hover shows the female and male icons at full size. */
+function ItemIcon({ item, body, size }: { item: Item; body: Body; size: number }) {
+  const src = iconUrl(item, body)
+  if (!src) return null
+  const bodies = iconBodies(item).split('') as Body[]
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<img src={src} alt="" loading="lazy" decoding="async" className="mx-auto object-contain" style={{ width: size, height: size }} />} />
+      <TooltipContent className="max-w-none p-2">
+        <div className="flex gap-2">
+          {bodies.map((b) => (
+            <figure key={b} className="grid justify-items-center gap-1">
+              <img src={`/data/icons/${encodeURIComponent(item.tweakId.replace(/^Items\./, ''))}_${b}.webp`} alt="" className="size-40 rounded bg-muted object-contain" />
+              <figcaption className="text-xs opacity-70">{b === 'F' ? 'Female' : 'Male'}</figcaption>
+            </figure>
+          ))}
+        </div>
+      </TooltipContent>
+    </Tooltip>
+  )
+}
 
 /** Inline input: Enter or leaving the cell saves, Esc cancels. */
 function CellEditor({ value, edited, onEnd }: { value: string; edited: boolean; onEnd: (v?: string | null) => void }) {

@@ -5,9 +5,10 @@ import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuGroup, DropdownMenuLabel,
   DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import type { UiPrefs } from '@/lib/types'
+import type { RowSize, UiPrefs } from '@/lib/types'
+import { ROW_HEIGHT } from '@/lib/view'
 
-/** Which items the table shows (all sheets): hidden (or only them), duplicates, iconic, items already in a store. */
+/** Which items the table shows (all sheets): hidden (or only them), duplicates, iconic, items already in a store; row size; body of the item icons. */
 export function DisplayMenu({ prefs, setPrefs, storePaused }: {
   prefs: UiPrefs
   setPrefs: (p: Partial<UiPrefs>) => void
@@ -51,6 +52,25 @@ export function DisplayMenu({ prefs, setPrefs, storePaused }: {
             <DropdownMenuRadioItem closeOnClick={false} value="all">Show all</DropdownMenuRadioItem>
             <DropdownMenuRadioItem closeOnClick={false} value="hide">Hide iconic</DropdownMenuRadioItem>
             <DropdownMenuRadioItem closeOnClick={false} value="only">Only iconic</DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Row size</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={prefs.rowSize ?? 's'} onValueChange={(v) => setPrefs({ rowSize: v as RowSize })}>
+            {(Object.keys(ROW_HEIGHT) as RowSize[]).map((s) => (
+              <DropdownMenuRadioItem key={s} closeOnClick={false} value={s}>
+                {s.toUpperCase()}<span className="ml-auto text-xs text-muted-foreground tabular-nums">{ROW_HEIGHT[s]} px</span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuGroup>
+        <DropdownMenuSeparator />
+        <DropdownMenuGroup>
+          <DropdownMenuLabel>Item icons</DropdownMenuLabel>
+          <DropdownMenuRadioGroup value={prefs.iconBody ?? 'F'} onValueChange={(v) => setPrefs({ iconBody: v as UiPrefs['iconBody'] })}>
+            <DropdownMenuRadioItem closeOnClick={false} value="F">Female body</DropdownMenuRadioItem>
+            <DropdownMenuRadioItem closeOnClick={false} value="M">Male body</DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
         </DropdownMenuGroup>
       </DropdownMenuContent>

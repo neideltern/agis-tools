@@ -24,9 +24,10 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import {
   commonName, editableColumns, nameOf, newGroupId, newStoreId, newTagId, storeCategories, useCuration, type SaveStatus,
 } from '@/lib/curation'
+import { loadIcons } from '@/lib/icons'
 import { usePrefs } from '@/lib/prefs'
 import { EMPTY_FILTERS, type Filters, type Item, type Sheet } from '@/lib/types'
-import { buildView, columnsFor, columnWidth, hideStoredActive, viewCounts } from '@/lib/view'
+import { buildView, columnsFor, columnWidth, hideStoredActive, rowHeight, viewCounts } from '@/lib/view'
 
 type DialogState =
   | { kind: 'rename'; gid: string }
@@ -53,6 +54,8 @@ export default function App() {
   const [storeDlg, setStoreDlg] = useState<null | { kind: 'new' } | { kind: 'edit' | 'delete'; id: string }>(null)
   const lastClicked = useRef<string | null>(null)
   const searchRef = useRef<HTMLInputElement>(null)
+  const [iconCount, setIconCount] = useState(0) // items with an icon; the ICON column shows when the index is loaded
+  useEffect(() => { loadIcons().then(setIconCount) }, [])
 
   const page = prefs.page ?? 'items'
   // Stores page: an open store shows its items like a category; a mixed store switches between sheets
@@ -79,7 +82,8 @@ export default function App() {
     const f = prefs.storeFilters?.[storeKey] ?? EMPTY_FILTERS
     return { ...prefs, filters: { ...prefs.filters, [sheet.name]: { ...f, store: storeSel } }, cat: { ...prefs.cat, [sheet.name]: '*' } }
   }, [prefs, storeKey, storeSel, sheet])
-  const columns = useMemo(() => (sheet ? columnsFor(sheet, prefs) : []), [sheet, prefs])
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- iconCount: the ICON column needs the icon index
+  const columns = useMemo(() => (sheet ? columnsFor(sheet, prefs) : []), [sheet, prefs, iconCount])
   const view = useMemo(
     () => (sheet && index
       ? buildView(sheet, state, index, viewPrefs, deferredQuery, expandedMains, storeSel ? new Set(storeItemIds) : undefined)
@@ -587,6 +591,8 @@ export default function App() {
                 stores={stores}
                 onStore={(id, sid) => assignStore([id], sid, false)}
                 tagActions={tagActions}
+                iconBody={prefs.iconBody ?? 'F'}
+                rowH={rowHeight(prefs)}
                 empty={
                   <Empty className="py-16">
                     <EmptyHeader>

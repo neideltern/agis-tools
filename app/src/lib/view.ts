@@ -1,17 +1,22 @@
 import { nameOf, type Index } from './curation'
 import { makeMatcher, parseQuery, tierOf } from './filters'
-import { EMPTY_FILTERS, type CurationState, type Item, type Sheet, type UiPrefs } from './types'
+import { iconBodies, sheetHasIcons } from './icons'
+import { EMPTY_FILTERS, type CurationState, type Item, type RowSize, type Sheet, type UiPrefs } from './types'
 
 export interface Column {
   key: string
   label: string
-  kind: 'num' | 'name' | 'tid' | 'tier' | 'cell' | 'cmd' | 'store' | 'tags' | 'status'
+  kind: 'num' | 'icon' | 'name' | 'cat' | 'tid' | 'tier' | 'cell' | 'cmd' | 'store' | 'tags' | 'status'
 }
 
 export const DEFAULT_WIDTH: Record<Column['kind'], number> = {
-  num: 56, name: 290, tid: 300, tier: 130, cell: 150, cmd: 380, store: 170, tags: 220, status: 230,
+  num: 56, icon: 56, name: 290, cat: 130, tid: 300, tier: 130, cell: 150, cmd: 380, store: 170, tags: 220, status: 230,
 }
 export const MIN_WIDTH = 48
+
+/** Row height of the item table in px, for each row size (Display → Row size). */
+export const ROW_HEIGHT: Record<RowSize, number> = { s: 40, m: 48, l: 56, xl: 64 }
+export const rowHeight = (prefs: UiPrefs) => ROW_HEIGHT[prefs.rowSize ?? 's']
 const HIDDEN_BY_DEFAULT = new Set(['COMMAND'])
 const ALWAYS_SHOWN = new Set(['#name'])
 
@@ -29,14 +34,14 @@ export type DisplayRow =
   }
 
 /** Every column the sheet can show, in display order. */
-export function allColumnsFor(sh: Sheet, prefs: UiPrefs): Column[] {
-  const cur = prefs.cat[sh.name] ?? '*'
-  const skip = new Set(['COMMAND', sh.nameColumn ?? ''])
-  if (cur !== '*') skip.add(sh.categoryColumn)
+export function allColumnsFor(sh: Sheet, _prefs?: UiPrefs): Column[] {
+  const skip = new Set(['COMMAND', sh.nameColumn ?? '', sh.categoryColumn])
   return [
     { key: '#num', label: '#', kind: 'num' },
+    ...(sheetHasIcons(sh) ? [{ key: '#icon', label: 'ICON', kind: 'icon' } as Column] : []),
     { key: '#name', label: sh.nameColumn ?? 'NAME', kind: 'name' },
     { key: '#tid', label: 'TWEAKDB ID', kind: 'tid' },
+    { key: sh.categoryColumn, label: sh.categoryColumn, kind: 'cat' }, // SLOT, TYPE…: shown in every view, a click changes it
     { key: '#store', label: 'STORE', kind: 'store' },
     { key: '#tags', label: 'CUSTOM TAGS', kind: 'tags' },
     ...sh.columns.filter((c) => !skip.has(c)).map((c): Column => ({ key: c, label: c, kind: c === 'TIER' ? 'tier' : 'cell' })),
@@ -56,12 +61,15 @@ export function columnsFor(sh: Sheet, prefs: UiPrefs): Column[] {
 }
 
 export function columnWidth(sh: Sheet, prefs: UiPrefs, c: Column) {
-  return prefs.widths?.[sh.name]?.[c.key] ?? DEFAULT_WIDTH[c.kind]
+  const saved = prefs.widths?.[sh.name]?.[c.key]
+  if (saved) return saved
+  return c.kind === 'icon' ? Math.max(DEFAULT_WIDTH.icon, rowHeight(prefs)) : DEFAULT_WIDTH[c.kind] // the icon grows with the row
 }
 
 export function cellValue(it: Item, key: string, sh: Sheet, st: CurationState, idx: Index): string | number {
   switch (key) {
     case '#num': return it.num
+    case '#icon': return iconBodies(it)
     case '#name': return nameOf(it, sh)
     case '#tid': return it.tweakId || it.ids.join(' ')
     case '#tags': return (st.tagsOf?.[it.id] ?? []).map((t) => st.tags?.[t]?.name ?? '').sort().join(', ')

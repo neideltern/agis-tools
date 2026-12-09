@@ -4,6 +4,7 @@
   GET  /                  -> web UI (React build in web/dist)
   GET  /data/source.json         -> source table (made from the current .xlsx by scripts/extract.py)
   GET  /data/source-update.json  -> report of the last source update (added, removed, updated items)
+  GET  /data/icons/index.json    -> items that have an icon; /data/icons/<id>_F.webp, _M.webp (scripts/import_icons.py)
   POST /api/source/preview       -> body: .xlsx bytes (header X-File-Name); returns the table read from it
   POST /api/source/apply         -> body: {"sha256", "report"}; makes the previewed file the current source
   POST /api/export.xlsx          -> body: changes JSON; returns the modified table as .xlsx
@@ -23,6 +24,7 @@ import hashlib
 import io
 import socket
 import json
+import re
 import sys
 import threading
 import urllib.parse
@@ -35,6 +37,8 @@ DIST = ROOT / "web" / "dist"  # React build output (app/ -> npm run build)
 RAW = ROOT / "data" / "raw"
 CURRENT = ROOT / "data" / "current.json"
 UPDATE_REPORT = ROOT / "data" / "source-update.json"
+ICONS = ROOT / "data" / "icons"
+ICON_NAME = re.compile(r"^/data/icons/[A-Za-z0-9_\-]+_[FM]\.webp$")
 MAX_UPLOAD = 64 * 1024 * 1024
 
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -258,6 +262,22 @@ class Handler(SimpleHTTPRequestHandler):
             if not SOURCE.exists():
                 return self.send_error(404, "No source table yet")
             return super().do_GET()
+        if p == "/data/icons/index.json":
+            if not (ICONS / "index.json").exists():  # no icons yet: an empty index, not an error
+                return self.send_bytes(b"{}", "application/json")
+            return super().do_GET()
+        if ICON_NAME.match(p):
+            f = ICONS / p.rsplit("/", 1)[1]
+            if not f.exists():
+                return self.send_error(404)
+            body = f.read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/webp")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "max-age=86400")  # icons change only on import
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if p == "/data/source-update.json":
             if not UPDATE_REPORT.exists():  # no update yet: null, not an error
                 return self.send_bytes(b"null", "application/json")
