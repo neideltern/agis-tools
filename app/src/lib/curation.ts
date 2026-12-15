@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { itemKeys, matchKeys, referencedIds, remapState, type UpdateReport } from './sourceUpdate'
 import { loadState, saveState } from './storage'
+import {
+  REVISION_KEY, backupLocal, fetchServerState, hasChanges, loadRevision, putServerState, sameChanges, saveRevision,
+} from './serverState'
 import type { CurationState, Item, Sheet, Source } from './types'
 
-export type SaveStatus = { kind: 'idle' | 'saved' | 'error'; at?: string }
+/** saved: in the database (or in the browser when there is no server database); local: only in the browser. */
+export type SaveStatus = { kind: 'idle' | 'saved' | 'local' | 'error'; at?: string; server?: boolean; note?: string }
 
 /** The changes were made for another source version and have been re-mapped to the loaded one. */
 export interface Rebind {
@@ -71,9 +75,71 @@ export function useCuration() {
   const undoStack = useRef<CurationState[]>([])
   const stateRef = useRef<CurationState>(state)
   const keysRef = useRef<{ sha: string; file: string; keys: Map<string, string> } | null>(null)
+  // the database of the server (data/agis.db). on: false = the server has none, the browser copy is the only copy
+  const server = useRef({ on: false, rev: 0, busy: false, next: null as CurationState | null, failed: null as CurationState | null })
+
+  /** Take the state of the server. A different browser copy is kept as a backup first. */
+  const takeServer = useCallback((st: CurationState, rev: number, note?: string) => {
+    if (hasChanges(stateRef.current) && !sameChanges(stateRef.current, st)) backupLocal(stateRef.current)
+    server.current.rev = rev
+    saveRevision(rev)
+    undoStack.current = []
+    setUndoDepth(0)
+    stateRef.current = st
+    setState(st)
+    saveState(st)
+    setStatus({ kind: 'saved', at: st.updatedAt, server: true, note })
+  }, [])
+
+  /** Send the saves to the server one at a time. A save made meanwhile replaces the waiting one. */
+  const drain = useCallback(async () => {
+    const s = server.current
+    if (s.busy) return
+    s.busy = true
+    while (s.next) {
+      const st = s.next
+      s.next = null
+      const res = await putServerState(st, s.rev)
+      if (res.kind === 'ok') {
+        s.rev = res.revision
+        s.failed = null
+        saveRevision(res.revision)
+        if (!s.next) setStatus({ kind: 'saved', at: res.updatedAt, server: true })
+      } else if (res.kind === 'conflict') {
+        // another tab or device saved first: load its state (ours is kept as the backup)
+        s.next = null
+        const srv = await fetchServerState()
+        if (srv?.state) {
+          if (keysRef.current && srv.state.source?.sha256 !== keysRef.current.sha) { location.reload(); return }
+          takeServer(srv.state, srv.revision, 'Changed in another window: loaded the newest data. Your last change is in the browser backup.')
+        }
+      } else {
+        s.failed = s.next ?? st
+        s.next = null
+        setStatus({ kind: 'local', at: st.updatedAt, note: res.kind === 'error' ? res.message : 'Server not available' })
+      }
+    }
+    s.busy = false
+  }, [takeServer])
+
+  const push = useCallback((st: CurationState) => {
+    if (!server.current.on) return
+    server.current.next = st
+    void drain()
+  }, [drain])
 
   useEffect(() => {
-    fetch('/data/source.json', { cache: 'no-store' })
+    let stop = false
+    ;(async () => {
+      // the changes first: the source effect below re-maps them when needed
+      const srv = await fetchServerState()
+      if (stop) return
+      if (srv) {
+        server.current.on = true
+        if (srv.state && srv.revision > 0) takeServer(srv.state, srv.revision)
+        else server.current.rev = srv.revision // empty database: the browser copy is sent after the source is loaded
+      }
+      fetch('/data/source.json', { cache: 'no-store' })
       .then((r) => {
         if (r.status === 404) { setNoSource(true); return null }
         if (!r.ok) throw new Error(`HTTP ${r.status}`)
@@ -81,11 +147,29 @@ export function useCuration() {
       })
       .then((s) => { if (s) setSource(s) })
       .catch((e) => setError(String(e)))
+    })()
     fetch('/data/source-update.json', { cache: 'no-store' })
       .then((r) => (r.ok ? (r.json() as Promise<UpdateReport>) : null))
       .then(setLastUpdate)
       .catch(() => {})
-  }, [])
+    return () => { stop = true }
+  }, [takeServer])
+
+  // a window that comes back to the front loads the changes saved in other windows meanwhile
+  useEffect(() => {
+    const onFocus = async () => {
+      const s = server.current
+      if (!s.on || s.busy || document.visibilityState !== 'visible') return
+      if (s.failed) { s.next = s.failed; s.failed = null; void drain(); return }
+      const srv = await fetchServerState()
+      if (!srv?.state || srv.revision <= s.rev || s.busy || s.next) return
+      if (keysRef.current && srv.state.source?.sha256 !== keysRef.current.sha) { location.reload(); return }
+      takeServer(srv.state, srv.revision)
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onFocus)
+    return () => { window.removeEventListener('focus', onFocus); document.removeEventListener('visibilitychange', onFocus) }
+  }, [drain, takeServer])
 
   const setKeys = (src: Source) => {
     keysRef.current = { sha: src.meta.sha256, file: src.meta.file, keys: itemKeys(src) }
@@ -144,8 +228,10 @@ export function useCuration() {
     }
     stateRef.current = stamped
     setState(stamped)
-    setStatus(saveState(stamped) ? { kind: 'saved', at: stamped.updatedAt } : { kind: 'error' })
-  }, [])
+    const local = saveState(stamped)
+    if (server.current.on) push(stamped)
+    else setStatus(local ? { kind: 'saved', at: stamped.updatedAt } : { kind: 'error' })
+  }, [push])
 
   /** Apply a change to a copy of the state. Groups with < 2 members are removed. */
   const mutate = useCallback(
@@ -187,7 +273,11 @@ export function useCuration() {
     if (!rawSource) return
     setKeys(rawSource)
     const st = stateRef.current
-    if (st.source?.sha256 === rawSource.meta.sha256) return
+    if (st.source?.sha256 === rawSource.meta.sha256) {
+      // first start with the database: the changes of this browser go into it
+      if (server.current.on && server.current.rev === 0 && hasChanges(st)) push(st)
+      return
+    }
     if (!st.source || !st.keys) { // changes from before versions were tracked: they belong to this one
       if (referencedIds(st).size || Object.keys(st.stores ?? {}).length) commit(st, false)
       return
@@ -209,7 +299,7 @@ export function useCuration() {
     undoStack.current = [] // undo steps hold ids of the other version
     commit(next, false)
     setRebind({ from: st.source, to: { file: rawSource.meta.file, sha256: rawSource.meta.sha256 }, kept, moved, lost })
-  }, [rawSource, commit])
+  }, [rawSource, commit, push])
 
   /** Switch to a new source version with the changes already re-mapped to it. Clears undo. */
   const applySource = useCallback((src: Source, next: CurationState, report: UpdateReport | null) => {
@@ -229,6 +319,7 @@ export function useCuration() {
   // keep tabs in sync: another tab of the tool wrote to localStorage
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
+      if (e.key === REVISION_KEY) { server.current.rev = Math.max(server.current.rev, loadRevision()); return }
       if (e.key !== 'agis-curation:v1') return
       const next = loadState()
       // another tab switched the source version: this tab still holds the old table, so reload it

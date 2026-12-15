@@ -188,10 +188,7 @@ export default function App() {
       <>
         <FirstRun onLoaded={(src) => {
           cur.loadSource(src)
-          toast.success(`Source table loaded: ${src.meta.file}`, {
-            duration: 15000,
-            action: { label: 'Import changes…', onClick: () => document.getElementById('agis-import-changes')?.click() },
-          })
+          toast.success(`Source table loaded: ${src.meta.file}`)
         }} />
         <Toaster position="top-right" offset={{ top: 16, right: 24 }} />
       </>
@@ -488,7 +485,6 @@ export default function App() {
               <DataMenu
                 source={source}
                 state={state}
-                tweakIdOf={(id) => index.byId.get(id)?.tweakId ?? ''}
                 onReplace={(st) => { cur.replace(st); clearSel() }}
                 onUpdateSource={() => setSrcDialog('update')}
                 onViewUpdate={index.updateOf.size || lastUpdate?.to.sha256 === source.meta.sha256 ? () => setSrcDialog('view') : null}
@@ -793,5 +789,11 @@ function SaveIndicator({ status }: { status: SaveStatus }) {
   if (status.kind === 'error') return <span className="text-xs text-destructive">Not saved: browser storage is blocked</span>
   if (!status.at) return null
   const t = new Date(status.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
+  if (status.kind === 'local') {
+    return <span className="text-xs whitespace-nowrap text-destructive" title={`${status.note ?? ''}. The changes are kept in this browser and are sent again when this window is in front.`}>Not in database: saved in browser {t}</span>
+  }
+  if (status.server) {
+    return <span className={`text-xs whitespace-nowrap ${status.note ? 'text-destructive' : 'text-muted-foreground'}`} title={status.note ?? 'Changes are saved in data/agis.db'}>Saved {t}</span>
+  }
   return <span className="text-xs whitespace-nowrap text-muted-foreground" title="Changes are saved in this browser">Saved locally {t}</span>
 }

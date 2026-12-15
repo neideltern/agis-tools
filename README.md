@@ -9,8 +9,12 @@ into a clean set for the A.G.I.S. stores.
   the version in use and its hash. `data/source.json` is read from it by `scripts/extract.py`;
   `server.py` rebuilds it on start when it is missing or does not match `data/current.json`.
   The .xlsx files are never changed: a new version is added next to the old ones.
-- **Changes**: hidden items, groups, duplicate marks, field edits, stores and custom tags. They are saved in the
-  browser (`localStorage`, key `agis-curation:v1`) after every action.
+- **Database**: `data/agis.db` (SQLite, one file, kept in git) holds all source versions (with the .xlsx)
+  and the changes, by item key. Design, tables and commands (`python db.py status`, `restore`, `dump`):
+  [docs/database.md](docs/database.md).
+- **Changes**: hidden items, groups, duplicate marks, field edits, stores and custom tags. After every action
+  they are saved in the database (`PUT /api/state`) and in the browser (`localStorage`, key `agis-curation:v1`).
+  The browser copy is a cache: the tool works with it alone when the server has no database.
   - `hidden`: `{ itemId: 1 }`
   - `groups`: `{ groupId: { name, sheet, members: [itemId] } }`, for example tiers or skins of one item
   - `duplicates`: `{ duplicateId: mainId }`
@@ -50,12 +54,9 @@ A click on its cell opens the list of the sheet's categories: the choice is a ma
 
 ### Move changes to another instance
 
-1. Data → **Export changes…** writes `agis-changes-<date>.json`
-   (format `agis-curation` v1: the changes, the source file hash and the TweakDB ID of every referenced item).
-2. In the other instance: Data → **Import changes…**, then **Replace** or **Merge**.
-
-If the other instance uses a different version of the source table, ids are matched
-again by item key (older files: by TweakDB ID). The import dialog lists items it cannot find.
+Not needed: all windows, ports and devices use the same database `data/agis.db`.
+For a file copy: `python db.py export-state FILE` and `python db.py import-state FILE`
+(format `agis-curation` v1, also the files of older versions of the tool).
 
 ### Update the source table
 
@@ -71,19 +72,18 @@ shows the report again; Advanced → Last source update filters the added or cha
 
 ### Work on several computers
 
-Commit `data/raw/<new file>.xlsx`, `data/current.json` and `data/source-update.json`, then `git pull`
-on the other computer and restart `server.py`: it rebuilds `data/source.json` from the new file.
-Changes kept in that browser are re-mapped to the new version on load, and a notice says how many
-items were found and lists what changed. Changes themselves are not in git: move them with
-Export / Import changes.
+Commit `data/agis.db`, `data/current.json` and `data/source-update.json`, then `git pull`
+on the other computer and restart `server.py`. The source table comes from the database, so the .xlsx
+is not needed there. `data/raw` (the .xlsx of the author) is not in git: the repository is public.
+The changes are in `data/agis.db`: commit it and `git pull` it like the other files.
 
 With no source table at all (fresh clone without the .xlsx) the UI asks to upload it first.
 
-Browser storage can be cleared by the browser. Export your changes to keep a copy.
+The database keeps the last 30 saves: `python db.py restore <revision>`.
 
 ## Stack
 
-- Server: Python 3 (`http.server`) + `openpyxl`, file `server.py`. The server has no state.
+- Server: Python 3 (`http.server`) + `openpyxl`, file `server.py`. Data: SQLite (`db.py`, `data/agis.db`).
 - UI: React 19 + TypeScript + Vite, Tailwind CSS 4, shadcn/ui (Base UI),
   `@tanstack/react-virtual` for long tables. Source in `app/`, build in `web/dist/`.
 
@@ -101,8 +101,7 @@ on the local network and prints the address for other devices (phone, tablet, an
 
 The IP is found again at each start, so it follows the computer to another network.
 `server.py 8765 --local` keeps it to this computer. On macOS, allow incoming connections for Python
-if the firewall asks. Each device keeps its own changes in its browser: move them with
-Data → Export changes / Import changes.
+if the firewall asks. All devices see the same changes (database on this computer).
 
 `scripts/extract.py [file.xlsx]` writes `data/source.json` by hand (default: the file in `data/current.json`).
 
@@ -110,11 +109,12 @@ To change the UI, keep `server.py` running and start Vite with hot reload:
 
     cd app && npm run dev                    # http://localhost:5173 (and the Network address), proxies to :8765
 
-Note: the dev server (port 5173) and the built UI (port 8765) are different origins,
-so each has its own browser storage. Use Export / Import changes to move data between them.
+All ports and devices (dev server 5173, built UI 8765, other computers) use the same database.
+When another window saved first, the save gets HTTP 409 and the window loads the newest data;
+its own copy stays in the browser backup (`agis-curation:v1:backup-<time>`, one per browser).
 
-Code map: `app/src/lib/curation.ts` (load, undo, save, re-map on a new source version),
-`app/src/lib/storage.ts` (localStorage, transfer files), `app/src/lib/sourceUpdate.ts` (item keys,
+Code map: `db.py` (database), `app/src/lib/serverState.ts` (server save), `app/src/lib/curation.ts` (load, undo, save, re-map on a new source version),
+`app/src/lib/storage.ts` (localStorage), `app/src/lib/sourceUpdate.ts` (item keys,
 source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, first run), `app/src/lib/filters.ts` (tiers, filters, search syntax),
 `app/src/lib/view.ts` (sort, groups), `app/src/lib/icons.ts` (item icons), `app/src/lib/storeCsv.ts` (store CSV), `app/src/components/`, `app/src/App.tsx`.
 
@@ -187,5 +187,5 @@ source diff, re-mapping), `app/src/components/SourceUpdate.tsx` (update dialog, 
 - Keys: `/` search, `Esc` clear selection, `⌘Z` undo; with items selected, `G` Group, `D` Duplicates… and `S` Store…;
   with nothing selected, `S` New store (any keyboard layout).
 
-If a new .xlsx version moves rows, the `SHEET:row` ids change. Export the changes
-before you extract the new version, then import them: they are matched by TweakDB ID.
+If a new .xlsx version moves rows, the `SHEET:row` ids change. The database keeps the changes by item key,
+so they stay with their items.

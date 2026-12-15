@@ -8,6 +8,8 @@ web/dist/
 data/source.json
 data/export/
 data/backups/
+# the .xlsx of the author (Bartovalenza): not published
+data/raw/
 
 # local tool settings
 .claude/settings.local.json

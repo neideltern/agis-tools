@@ -2,7 +2,9 @@
 """Local server for the AGIS item curator.
 
   GET  /                  -> web UI (React build in web/dist)
-  GET  /data/source.json         -> source table (made from the current .xlsx by scripts/extract.py)
+  GET  /api/state                -> {revision, state}: the changes, from the database (docs/database.md)
+  PUT  /api/state                -> body {baseRevision, state, client}; 409 when the data changed meanwhile
+  GET  /data/source.json         -> source table (current version in the database; made by scripts/extract.py)
   GET  /data/source-update.json  -> report of the last source update (added, removed, updated items)
   GET  /data/icons/index.json    -> items that have an icon; /data/icons/<id>_F.webp, _M.webp (scripts/import_icons.py)
   POST /api/source/preview       -> body: .xlsx bytes (header X-File-Name); returns the table read from it
@@ -10,7 +12,8 @@
   POST /api/export.xlsx          -> body: changes JSON; returns the modified table as .xlsx
   POST /api/export.json          -> body: changes JSON; returns the modified table as .json
 
-Changes live in the browser (localStorage) and are sent with each export request.
+All data is in data/agis.db (SQLite, one file, kept in git): source versions and the changes.
+The browser keeps a copy (localStorage) and works with it alone when the server has no database.
 Source files in data/raw are never changed: a new version is added next to them and
 data/current.json points to it. data/current.json and data/source-update.json are kept in git,
 so after `git pull` on another computer the server rebuilds data/source.json from the new file.
@@ -38,11 +41,12 @@ RAW = ROOT / "data" / "raw"
 CURRENT = ROOT / "data" / "current.json"
 UPDATE_REPORT = ROOT / "data" / "source-update.json"
 ICONS = ROOT / "data" / "icons"
-ICON_NAME = re.compile(r"^/data/icons/[A-Za-z0-9_\-]+_[FM]\.webp$")
+ICON_NAME = re.compile(r"^/data/icons/[A-Za-z0-9_.\-]+_[FM]\.webp$")  # "." for IDs that are not "Items." (Ammo.HandgunAmmo)
 MAX_UPLOAD = 64 * 1024 * 1024
 
 sys.path.insert(0, str(ROOT / "scripts"))
 from extract import current_xlsx, extract, write_source  # noqa: E402
+import db  # noqa: E402
 
 _pending = {}  # sha256 -> (file name, bytes, table): the last previewed upload
 _lock = threading.Lock()
@@ -52,9 +56,7 @@ def ensure_source():
     """Rebuild data/source.json when it is missing or does not match data/current.json."""
     xlsx = current_xlsx()
     if not xlsx.exists():
-        if CURRENT.exists():
-            print(f"warning: data/current.json names {xlsx.name}, which is not in data/raw (git pull?)")
-        return
+        return  # the database has the table: the .xlsx of the author is not in git
     want = json.loads(CURRENT.read_text())["sha256"] if CURRENT.exists() else None
     if SOURCE.exists():
         have = json.loads(SOURCE.read_text())["meta"]["sha256"]
@@ -63,6 +65,27 @@ def ensure_source():
     print(f"building data/source.json from {xlsx.name}")
     data = xlsx.read_bytes()
     write_source(extract(data, xlsx.name))
+
+
+def ensure_db():
+    """Make sure the database has the source version of data/current.json as the current version."""
+    con = db.connect()
+    try:
+        cur = db.current_version(con)
+        xlsx = current_xlsx()
+        want = json.loads(CURRENT.read_text())["sha256"] if CURRENT.exists() else None
+        if cur and (want is None or cur[2] == want):
+            return
+        if not xlsx.exists():
+            return
+        data = xlsx.read_bytes()
+        table = json.loads(SOURCE.read_text(encoding="utf-8")) if SOURCE.exists() else None
+        if not table or table["meta"]["sha256"] != hashlib.sha256(data).hexdigest():
+            table = extract(data, xlsx.name)
+        print(f"database: source version {xlsx.name}")
+        db.add_version(con, table, data)
+    finally:
+        con.close()
 
 
 def save_raw(name, data):
@@ -80,7 +103,12 @@ def save_raw(name, data):
 
 def build_modified(st):
     """Join the source table and the changes into the modified table."""
-    src = json.loads(SOURCE.read_text())
+    con = db.connect()
+    try:
+        body = db.source_json(con)  # the current version; data/source.json only without a database
+    finally:
+        con.close()
+    src = json.loads(body) if body else json.loads(SOURCE.read_text(encoding="utf-8"))
     hidden, groups, dups = st.get("hidden", {}), st.get("groups", {}), st.get("duplicates", {})
     edits = st.get("edits", {}) or {}
     stores = st.get("stores", {}) or {}
@@ -234,6 +262,11 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *a, **kw):
         super().__init__(*a, directory=str(ROOT), **kw)
 
+    def end_headers(self):
+        if self.path == "/web/dist/index.html":  # a new build must load at once, not from the browser cache
+            self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
     def log_message(self, fmt, *args):
         if "/api/" in self.path:
             super().log_message(fmt, *args)
@@ -259,9 +292,23 @@ class Handler(SimpleHTTPRequestHandler):
             self.path = "/web/dist" + self.path
             return super().do_GET()
         if p == "/data/source.json":
+            con = db.connect()
+            try:
+                body = db.source_json(con)
+            finally:
+                con.close()
+            if body:
+                return self.send_bytes(body, "application/json")
             if not SOURCE.exists():
                 return self.send_error(404, "No source table yet")
             return super().do_GET()
+        if p == "/api/state":
+            con = db.connect()
+            try:
+                body = json.dumps(db.get_state(con), ensure_ascii=False, separators=(",", ":")).encode()
+            finally:
+                con.close()
+            return self.send_bytes(body, "application/json")
         if p == "/data/icons/index.json":
             if not (ICONS / "index.json").exists():  # no icons yet: an empty index, not an error
                 return self.send_bytes(b"{}", "application/json")
@@ -279,6 +326,13 @@ class Handler(SimpleHTTPRequestHandler):
             self.wfile.write(body)
             return
         if p == "/data/source-update.json":
+            con = db.connect()
+            try:
+                report = db.last_update_report(con)
+            finally:
+                con.close()
+            if report:
+                return self.send_bytes(report.encode(), "application/json")
             if not UPDATE_REPORT.exists():  # no update yet: null, not an error
                 return self.send_bytes(b"null", "application/json")
             return super().do_GET()
@@ -327,8 +381,40 @@ class Handler(SimpleHTTPRequestHandler):
         CURRENT.write_text(json.dumps({"file": stored, "sha256": table["meta"]["sha256"]}, indent=1) + "\n")
         if req.get("report"):
             UPDATE_REPORT.write_text(json.dumps(req["report"], ensure_ascii=False, indent=1) + "\n")
+        con = db.connect()
+        try:
+            old = db.current_version(con)
+            vid = db.add_version(con, table, data)
+            if req.get("report"):
+                db.add_update_report(con, req["report"], vid, old[0] if old else None)
+        finally:
+            con.close()
         print(f"source is now {stored}")
         return self.send_bytes(json.dumps({"file": stored}).encode(), "application/json")
+
+    def do_PUT(self):
+        if self.path.split("?")[0] != "/api/state":
+            return self.send_error(404)
+        try:
+            req = json.loads(self.read_body() or b"{}")
+        except ValueError as e:
+            return self.fail(400, str(e))
+        con = db.connect()
+        try:
+            res = db.put_state(con, req.get("state"), req.get("baseRevision"), req.get("client", ""))
+        except db.Conflict as e:
+            body = json.dumps({"error": str(e), "revision": e.revision}).encode()
+            self.send_response(409)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        except ValueError as e:
+            return self.fail(400, str(e))
+        finally:
+            con.close()
+        return self.send_bytes(json.dumps(res).encode(), "application/json")
 
     def do_POST(self):
         p = self.path.split("?")[0]
@@ -370,7 +456,11 @@ if __name__ == "__main__":
     local = "--local" in sys.argv
     port = int(args[0]) if args else 8765
     ensure_source()
-    if not SOURCE.exists():
+    ensure_db()
+    _con = db.connect()
+    _has_db_source = db.current_version(_con) is not None
+    _con.close()
+    if not SOURCE.exists() and not _has_db_source:
         print("no source table yet: open the UI and upload the AIO command list .xlsx")
     server = ThreadingHTTPServer(("127.0.0.1" if local else "0.0.0.0", port), Handler)
     print(f"AGIS item curator: http://localhost:{port}")

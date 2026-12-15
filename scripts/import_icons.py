@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "icons"
 INDEX = OUT / "index.json"
 SIZE = 160
-NAME = re.compile(r"^([A-Za-z0-9_\-]+)_([FM])\.png$")
+NAME = re.compile(r"^([A-Za-z0-9_.\-]+)_([FM])\.png$")  # "." for IDs that are not "Items." (Ammo.HandgunAmmo)
 
 
 def to_webp(path):
