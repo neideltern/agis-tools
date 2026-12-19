@@ -1,4 +1,4 @@
-import { nameOf, type Index } from './curation'
+import { nameOf, realOf, type Index } from './curation'
 import { makeMatcher, parseQuery, tierOf } from './filters'
 import { iconBodies, sheetHasIcons } from './icons'
 import { EMPTY_FILTERS, type CurationState, type Item, type RowSize, type Sheet, type UiPrefs } from './types'
@@ -67,6 +67,7 @@ export function columnWidth(sh: Sheet, prefs: UiPrefs, c: Column) {
 }
 
 export function cellValue(it: Item, key: string, sh: Sheet, st: CurationState, idx: Index): string | number {
+  if (sh.virtual) [sh, key] = realOf(it, key, sh)
   switch (key) {
     case '#num': return it.num
     case '#icon': return iconBodies(it)

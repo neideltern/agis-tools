@@ -27,7 +27,7 @@ export function ColumnsMenu({ sheet, prefs, setPrefs }: {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-h-[70vh] w-56">
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Columns · {titleCase(sheet.name)}</DropdownMenuLabel>
+          <DropdownMenuLabel>Columns · {sheet.virtual ? 'Store' : titleCase(sheet.name)}</DropdownMenuLabel>
           {cols.map((c) => (
             <DropdownMenuCheckboxItem
               key={c.key}

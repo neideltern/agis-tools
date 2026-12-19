@@ -1,5 +1,5 @@
 import type { Index } from './curation'
-import { nameOf } from './curation'
+import { nameOf, realOf } from './curation'
 import type { CurationState, Filters, Item, Rule, RuleOp, Sheet } from './types'
 
 /* ---------- tiers ----------
@@ -51,7 +51,8 @@ export function filterColumns(sh: Sheet): FilterColumn[] {
 export function fieldValue(it: Item, key: string, sh: Sheet): string {
   if (key === '#name') return nameOf(it, sh)
   if (key === '#tid') return it.tweakId || it.ids.join(' ')
-  return it.cells[key] ?? ''
+  if (sh.virtual && key === sh.categoryColumn) return it.category
+  return it.cells[realOf(it, key, sh)[1]] ?? ''
 }
 
 /** Columns with few distinct values; shown as checkbox lists. */
@@ -61,7 +62,7 @@ export function facetColumns(sh: Sheet, max = 60): { key: string; values: string
     if (c === 'COMMAND' || c === sh.nameColumn) continue
     const vals = new Set<string>()
     for (const it of sh.items) {
-      vals.add(it.cells[c] ?? '')
+      vals.add(fieldValue(it, c, sh))
       if (vals.size > max) break
     }
     if (vals.size > 1 && vals.size <= max) {
@@ -144,7 +145,7 @@ export function makeMatcher(sh: Sheet, f: Filters, terms: Term[], st: CurationSt
       }
       if (hit === t.neg) return false
     }
-    for (const [k, set] of facets) if (!set.has(it.cells[k] ?? '')) return false
+    for (const [k, set] of facets) if (!set.has(fieldValue(it, k, sh))) return false
     for (const [k, fn] of rules) if (!fn(fieldValue(it, k, sh))) return false
     if (f.group === 'grouped' && !idx.memberOf.has(it.id)) return false
     if (f.group === 'ungrouped' && idx.memberOf.has(it.id)) return false

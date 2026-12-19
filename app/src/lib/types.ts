@@ -18,6 +18,9 @@ export interface Sheet {
   nameColumn: string | null
   categories: string[]
   items: Item[]
+  // A store table with items of several sheets: item id -> its own sheet. The columns are the union
+  // of the sheets; categoryColumn and nameColumn stand for the column of each item's own sheet.
+  virtual?: Map<string, Sheet>
 }
 
 export interface Source {

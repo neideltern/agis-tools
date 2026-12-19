@@ -367,7 +367,13 @@ def put_state(con, st, base_revision, client=""):
 
             for i in st.get("hidden") or {}:
                 row(i)["hidden"] = 1
-            for i, sid in (st.get("storeOf") or {}).items():
+            store_of = dict(st.get("storeOf") or {})
+            for d, m in (st.get("duplicates") or {}).items():  # a duplicate is always in the store of its main item
+                if store_of.get(m) in stores:
+                    store_of[d] = store_of[m]
+                else:
+                    store_of.pop(d, None)
+            for i, sid in store_of.items():
                 if sid in stores:
                     row(i)["store"] = sid
             for d, m in (st.get("duplicates") or {}).items():

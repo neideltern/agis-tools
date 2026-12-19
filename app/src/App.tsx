@@ -22,7 +22,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/s
 import { Toaster } from '@/components/ui/sonner'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
-  commonName, editableColumns, nameOf, newGroupId, newStoreId, newTagId, storeCategories, useCuration, type SaveStatus,
+  commonName, editableColumns, mixedSheet, nameOf, newGroupId, newStoreId, newTagId, storeCategories, useCuration, type SaveStatus,
 } from '@/lib/curation'
 import { loadIcons } from '@/lib/icons'
 import { usePrefs } from '@/lib/prefs'
@@ -58,7 +58,7 @@ export default function App() {
   useEffect(() => { loadIcons().then(setIconCount) }, [])
 
   const page = prefs.page ?? 'items'
-  // Stores page: an open store shows its items like a category; a mixed store switches between sheets
+  // Stores page: an open store shows its items like a category; items of several sheets share one table
   const storeSel = page === 'stores' && prefs.store && state.stores?.[prefs.store] ? prefs.store : null
   const storeItemIds = useMemo(
     () => (storeSel && index
@@ -71,10 +71,12 @@ export default function App() {
     for (const id of storeItemIds) { const sh = id.slice(0, id.indexOf(':')); m.set(sh, (m.get(sh) ?? 0) + 1) }
     return (source?.sheets ?? []).filter((s) => m.has(s.name)).map((s) => ({ name: s.name, count: m.get(s.name)! }))
   }, [storeItemIds, source])
-  const storeSheet = storeSel
-    ? (storeSheets.find((s) => s.name === prefs.storeSheet?.[storeSel]) ?? [...storeSheets].sort((a, b) => b.count - a.count)[0])?.name
-    : undefined
-  const sheet: Sheet | undefined = source?.sheets.find((s) => s.name === (storeSheet ?? prefs.sheet)) ?? source?.sheets[0]
+  const mixed = useMemo(
+    () => (source && storeSheets.length > 1 ? mixedSheet(source.sheets.filter((s) => storeSheets.some((x) => x.name === s.name))) : null),
+    [source, storeSheets],
+  )
+  const storeSheet = storeSel ? storeSheets[0]?.name : undefined
+  const sheet: Sheet | undefined = mixed ?? source?.sheets.find((s) => s.name === (storeSheet ?? prefs.sheet)) ?? source?.sheets[0]
   const storeKey = storeSel && sheet ? `${storeSel}|${sheet.name}` : null
   // what the table is built from: in a store, its own filters plus the store, all categories
   const viewPrefs = useMemo(() => {
@@ -206,6 +208,13 @@ export default function App() {
     ? { storeFilters: { ...p.storeFilters, [storeKey]: f } }
     : { filters: { ...p.filters, [sheet.name]: f } }))
   const effFilters = storeSel ? { ...filters, store: storeSel } : filters
+  // bulk edit in a store table: the columns that every selected item's own sheet has
+  const bulkColumns = (list: string[]) => {
+    if (!sheet.virtual) return editableColumns(sheet)
+    const own = [...new Set(list.map((id) => index.sheetOf.get(id)).filter((s): s is Sheet => !!s))]
+    if (!own.length) return []
+    return editableColumns(own[0]).filter((c) => own.every((s) => s.columns.includes(c)))
+  }
   const notify = (msg: string) => toast(msg, { action: { label: 'Undo', onClick: undo } })
   const toDialogItems = (list: string[]): DialogItem[] => {
     const metaCols = sheet.columns.filter((c) => /TIER|TAG|NOTES|TYPE|SLOT/.test(c) && c !== sheet.categoryColumn).slice(0, 2)
@@ -214,7 +223,7 @@ export default function App() {
       .sort((a, b) => a.row - b.row)
       .map((it) => ({
         item: it,
-        name: nameOf(it, sheet),
+        name: nameOf(it, index.sheetOf.get(it.id) ?? sheet),
         meta: metaCols.map((c) => it.cells[c]).filter((v): v is string => !!v && v !== '-'),
         note: state.duplicates[it.id] ? 'already a duplicate' : undefined,
       }))
@@ -238,14 +247,17 @@ export default function App() {
    * (its name is kept); a new group is named after the items. Rename: click the group name; Undo: the toast.
    */
   const groupSelected = () => {
+    const own = new Set(ids.map((id) => index.sheetOf.get(id)?.name))
+    if (own.size > 1) { toast.error('A group can only have items of one sheet'); return }
+    const groupSheet = [...own][0] ?? sheet.name
     const involved = [...new Set(ids.map((id) => index.memberOf.get(id)).filter((g): g is string => !!g))]
     const all = [...new Set([...involved.flatMap((g) => state.groups[g].members), ...ids])]
     const members = all.map((id) => index.byId.get(id)!).sort((a, b) => a.row - b.row).map((it) => it.id)
     const name = involved.length ? state.groups[involved[0]].name
-      : commonName(members.map((id) => nameOf(index.byId.get(id)!, sheet))) || 'Group'
+      : commonName(members.map((id) => nameOf(index.byId.get(id)!, index.sheetOf.get(id)))) || 'Group'
     mutate((d) => {
       for (const g of involved) delete d.groups[g]
-      d.groups[involved[0] ?? newGroupId()] = { name, sheet: sheet.name, members }
+      d.groups[involved[0] ?? newGroupId()] = { name, sheet: groupSheet, members }
     })
     clearSel()
     notify(involved.length > 1 ? `Groups merged into "${name}": ${plural(members.length, 'item')}`
@@ -437,7 +449,7 @@ export default function App() {
     <TooltipProvider>
       <SidebarProvider className="h-svh overflow-hidden" style={{ '--sidebar-width': `${prefs.sidebarWidth ?? SIDEBAR_DEFAULT}px` } as React.CSSProperties}>
         <AppSidebar
-          sheets={source.sheets}
+          sheets={[...source.sheets.filter((s) => s.name !== 'VEHICLES'), ...source.sheets.filter((s) => s.name === 'VEHICLES')]} // vehicles: not in use, last
           page={page}
           sheet={sheet.name}
           cat={curCat}
@@ -524,18 +536,6 @@ export default function App() {
               {/* toolbar: search, filters | display, columns */}
               <div className="flex items-start gap-3 px-4 pb-3">
                 <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                {storeSel && storeSheets.length > 1 && (
-                  <div role="tablist" aria-label="Sheets in this store" className="mr-1.5 flex items-center gap-0.5 rounded-lg bg-muted p-0.5">
-                    {storeSheets.map((x) => (
-                      <button key={x.name} role="tab" aria-selected={x.name === sheet.name}
-                        onClick={() => { setPrefs((p) => ({ storeSheet: { ...p.storeSheet, [storeSel]: x.name }, sort: null })); clearSel() }}
-                        className={cn('flex h-7 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground transition-colors hover:text-foreground',
-                          x.name === sheet.name && 'bg-background text-foreground shadow-sm')}>
-                        {titleCase(x.name)}<span className="font-mono text-xs text-muted-foreground tabular-nums">{x.count}</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
                 <InputGroup className="mr-1.5 h-8 w-56 border-transparent bg-muted has-[[data-slot=input-group-control]:focus-visible]:bg-background dark:bg-muted 2xl:w-72">
                   <InputGroupAddon><Search /></InputGroupAddon>
                   <InputGroupInput
@@ -595,7 +595,7 @@ export default function App() {
                       <EmptyMedia variant="icon"><SearchX /></EmptyMedia>
                       <EmptyTitle>No items match</EmptyTitle>
                       <EmptyDescription>
-                        Nothing in {openStoreDef ? `${openStoreDef.name} · ${titleCase(sheet.name)}` : curCat === '*' ? titleCase(sheet.name) : titleCase(curCat)} matches
+                        Nothing in {openStoreDef ? (sheet.virtual ? openStoreDef.name : `${openStoreDef.name} · ${titleCase(sheet.name)}`) : curCat === '*' ? titleCase(sheet.name) : titleCase(curCat)} matches
                         the search, filters and display options.{prefs.onlyHidden ? ' Display shows only hidden items.' : hiddenHere > 0 && ` ${plural(hiddenHere, 'item')} here ${hiddenHere === 1 ? 'is' : 'are'} hidden or marked as a duplicate.`}
                       </EmptyDescription>
                     </EmptyHeader>
@@ -635,7 +635,7 @@ export default function App() {
                   onUngroup={ungroupSelected}
                   onDup={openDup}
                   onUndup={undupSelected}
-                  columns={editableColumns(sheet)}
+                  columns={bulkColumns(ids)}
                   onEditColumn={(column) => setDialog({ kind: 'edit', ids, column })}
                   onStore={() => setDialog({ kind: 'store', ids })}
                   onTags={() => setDialog({ kind: 'tags', ids })}
@@ -682,7 +682,7 @@ export default function App() {
         open={dialog?.kind === 'edit'}
         onOpenChange={(o) => { if (!o) setDialog(null) }}
         count={dialog?.kind === 'edit' ? dialog.ids.length : 0}
-        columns={editableColumns(sheet)}
+        columns={bulkColumns(dialog?.kind === 'edit' ? dialog.ids : [])}
         column={dialog?.kind === 'edit' ? dialog.column : undefined}
         valuesOf={(col) => [...new Set(sheet.items.map((it) => it.cells[col]).filter(Boolean))].sort().slice(0, 300)}
         onSubmit={(column, value) => {

@@ -76,6 +76,8 @@ Service tables: `meta` (`revision`, `updated_at`), `save_log` (revision, time, c
   It does not change the rows of orphan keys.
 - Stores and tags: the saved list replaces the list. A store that is removed is removed from the orphans too.
 - Groups: a group that is not in the saved state is removed if it has an item of the current version.
+- Duplicates: a duplicate always gets the store of its main item (no store when the main has none).
+  The UI applies the same rule after each action.
   A group with only orphan members stays.
 
 ## 6. Update of the source table (new file of the author)

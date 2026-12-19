@@ -28,7 +28,28 @@ export interface Index {
 }
 
 export function nameOf(it: Item, sh: Sheet | undefined) {
-  return (sh?.nameColumn && it.cells[sh.nameColumn]) || it.tweakId || it.id
+  const real = sh?.virtual?.get(it.id) ?? sh
+  return (real?.nameColumn && it.cells[real.nameColumn]) || it.tweakId || it.id
+}
+
+/** The own sheet of an item and the column key in it. Only a store table (sheet.virtual) mixes sheets. */
+export function realOf(it: Item, key: string, sh: Sheet): [Sheet, string] {
+  const real = sh.virtual?.get(it.id)
+  if (!real) return [sh, key]
+  if (key === sh.categoryColumn) return [real, real.categoryColumn]
+  if (key === sh.nameColumn && real.nameColumn) return [real, real.nameColumn]
+  return [real, key]
+}
+
+/** One table for the items of a store that come from several sheets. */
+export function mixedSheet(sheets: Sheet[]): Sheet {
+  const virtual = new Map<string, Sheet>()
+  const items: Item[] = []
+  for (const s of sheets) for (const it of s.items) { virtual.set(it.id, s); items.push(it) }
+  const columns = ['CATEGORY', 'NAME']
+  for (const s of sheets) for (const c of s.columns) if (c !== s.categoryColumn && c !== s.nameColumn && !columns.includes(c)) columns.push(c)
+  const categories = [...new Set(sheets.flatMap((s) => s.categories))]
+  return { name: '@store', columns, categoryColumn: 'CATEGORY', nameColumn: 'NAME', categories, items, virtual }
 }
 
 /** Columns that can be edited: every column except COMMAND (it holds the TweakDB ID). */
@@ -242,6 +263,12 @@ export function useCuration() {
       draft.storeOf ??= {}
       fn(draft)
       for (const [id, sid] of Object.entries(draft.storeOf)) if (!draft.stores[sid] || !original.has(id)) delete draft.storeOf[id]
+      // a duplicate is always in the store of its main item (no store when the main has none)
+      for (const [dup, main] of Object.entries(draft.duplicates)) {
+        const sid = draft.storeOf[main]
+        if (sid) draft.storeOf[dup] = sid
+        else delete draft.storeOf[dup]
+      }
       draft.tags ??= {}
       draft.tagsOf ??= {}
       for (const [id, tids] of Object.entries(draft.tagsOf)) {

@@ -38,7 +38,11 @@ into a clean set for the A.G.I.S. stores.
 
 `data/icons` (kept in git) has an icon for each item that has one: `<TweakDB ID without "Items.">_F.webp`
 (female body) and `_M.webp` (male body), max 160 px, and `index.json` (`{ "<id>": "F" | "M" | "FM" }`).
-Now only clothing items have icons. They come from the A.G.I.S. reskin reports (PNG files `<id>_F.png`, `<id>_M.png`).
+Clothing icons come from the A.G.I.S. reskin reports (PNG files `<id>_F.png`, `<id>_M.png`). The other icons come from the
+icon atlases of the game (`base\gameplay\gui\common\icons\`): the TweakDB record of the item gives the atlas part
+(`iconPath`, `icon`, or the entity and appearance names). These items have one look for the two bodies, thus they have only
+the female icon file. A recipe gets the icon of the item that it makes. The game has no inventory icon for shards (`Gen_Readable`):
+all shards get the icon `loa_shard` of the game atlas. The items that are not in TweakDB have no icon.
 To add or replace icons:
 
     .venv/bin/python scripts/import_icons.py <folder with PNG icons> [...] [--clean]

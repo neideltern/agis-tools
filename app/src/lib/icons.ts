@@ -33,6 +33,7 @@ export function iconUrl(it: Item, body: Body): string | null {
 
 /** True when at least one item of the sheet has an icon (the sheet then shows the ICON column). */
 export function sheetHasIcons(sh: Sheet) {
+  if (sh.virtual) return sh.items.some((it) => sh.virtual!.has(it.id) && iconBodies(it)) // a store table: no cache by name
   let v = sheetCache.get(sh.name)
   if (v === undefined) { v = sh.items.some((it) => iconBodies(it)); sheetCache.set(sh.name, v) }
   return v

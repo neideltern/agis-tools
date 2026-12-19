@@ -63,7 +63,11 @@ export function ItemTable(p: Props) {
   const visSel = p.order.reduce((n, id) => n + (p.selected.has(id) ? 1 : 0), 0)
   const allSel = p.order.length > 0 && visSel === p.order.length
   const [editing, setEditing] = useState<Editing>(null)
-  const editable = useMemo(() => new Set(editableColumns(p.sheet)), [p.sheet])
+  // editable columns of each item's own sheet (a store table can mix sheets)
+  const editableOf = useMemo(() => {
+    const m = new Map<Sheet, Set<string>>()
+    return (sh: Sheet) => { let s = m.get(sh); if (!s) { s = new Set(editableColumns(sh)); m.set(sh, s) } return s }
+  }, [])
   // existing values of the column being edited, offered as suggestions
   const suggestions = useMemo(() => {
     if (!editing) return []
@@ -175,7 +179,7 @@ export function ItemTable(p: Props) {
                 underMain={row.underMain}
                 dups={row.dups}
                 group={row.group}
-                sheet={p.sheet}
+                sheet={p.sheet.virtual?.get(row.item.id) ?? p.sheet}
                 columns={p.columns}
                 state={p.state}
                 index={p.index}
@@ -187,7 +191,7 @@ export function ItemTable(p: Props) {
                 tagActions={p.tagActions}
                 iconBody={p.iconBody}
                 rowH={p.rowH}
-                editable={editable}
+                editable={editableOf(p.sheet.virtual?.get(row.item.id) ?? p.sheet)}
                 editingColumn={editing?.id === row.item.id ? editing.column : null}
                 onStartEdit={(column) => setEditing({ id: row.item.id, column })}
                 onSetCell={(column, value) => { if (value !== undefined) p.onEdit(row.item.id, column, value) }}
@@ -234,7 +238,7 @@ interface RowProps {
 
 /** Source column behind a display column, if it can be edited. */
 function sourceColumn(c: Column, sh: Sheet, editable: Set<string>): string | null {
-  const col = c.kind === 'name' ? sh.nameColumn : c.kind === 'cell' || c.kind === 'tier' || c.kind === 'cat' ? c.key : null
+  const col = c.kind === 'name' ? sh.nameColumn : c.kind === 'cat' ? sh.categoryColumn : c.kind === 'cell' || c.kind === 'tier' ? c.key : null
   return col && editable.has(col) ? col : null
 }
 
